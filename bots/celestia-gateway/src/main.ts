@@ -1,11 +1,18 @@
-import { Client, Events, GatewayIntentBits, type Message } from "discord.js";
+import { ActivityType, Client, Events, GatewayIntentBits, type GuildMember, type Message, type User } from "discord.js";
 import { loadConfig, type Config } from "./config.ts";
+import { onlineNow, peopleInvolved, type MemberInfo, type Status } from "./presence.ts";
 import { askCelestia, type ReplyContext } from "./relay.ts";
 import { decide, PendingSummons, typoWarning } from "./triggers.ts";
 
 const MAX_LENGTH = 2000;
 const MAX_CONTEXT_LENGTH = 1000;
 const PRUNE_EVERY_MS = 10 * 60 * 1000;
+
+const BASE_INTENTS = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent];
+// Privileged: enable "Presence Intent" and "Server Members Intent" in the Developer Portal.
+// Without them the bot still runs, just without "who is online" and member roles.
+const PRESENCE_INTENTS = [GatewayIntentBits.GuildPresences, GatewayIntentBits.GuildMembers];
+const SHOWN_ACTIVITIES = new Set([ActivityType.Playing, ActivityType.Streaming, ActivityType.Competing]);
 
 function log(text: string): void {
 	console.log(`${new Date().toISOString()} ${text}`);
@@ -20,11 +27,7 @@ try {
 }
 
 const pending = new PendingSummons();
-
-const client = new Client({
-	// MessageContent is privileged: it must also be enabled in the Developer Portal.
-	intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
-});
+let client: Client | null = null;
 
 function withWarning(text: string, typoedName: string | null): string {
 	const warning = typoWarning(typoedName);
@@ -58,10 +61,28 @@ function replyContext(referenced: Message | null, botId: string): ReplyContext |
 	};
 }
 
-client.once(Events.ClientReady, (ready) => log(`Connected as ${ready.user.tag}.`));
+/** discord.js member (or bare user) to the plain shape presence.ts works with. */
+function memberInfo(member: GuildMember | null | undefined, user: User): MemberInfo {
+	const presence = member?.presence;
+	const activity = presence?.activities.find((a) => SHOWN_ACTIVITIES.has(a.type))?.name;
+	const roles = member
+		? [...member.roles.cache.values()]
+				.filter((role) => role.id !== member.guild.id)
+				.sort((a, b) => b.position - a.position)
+				.map((role) => role.name)
+		: [];
+	return {
+		id: user.id,
+		name: member?.displayName ?? user.displayName,
+		bot: user.bot,
+		roles,
+		status: presence?.status as Status | undefined,
+		activity,
+	};
+}
 
-client.on(Events.MessageCreate, async (message) => {
-	if (message.author.bot || !message.inGuild() || !client.user) return;
+async function onMessage(message: Message): Promise<void> {
+	if (message.author.bot || !message.inGuild() || !client?.user) return;
 
 	const botId = client.user.id;
 	// Only look up the replied-to message when the message is a reply at all.
@@ -76,6 +97,16 @@ client.on(Events.MessageCreate, async (message) => {
 			return;
 		}
 		await message.channel.sendTyping().catch(() => undefined);
+
+		const mentioned = [...message.mentions.users.values()].map((user) =>
+			memberInfo(message.mentions.members?.get(user.id), user),
+		);
+		const repliedAuthor = referenced ? memberInfo(referenced.member, referenced.author) : null;
+		// Empty without the Presence intent: then Celestia simply doesn't know who is online.
+		const everyone = [...message.guild.presences.cache.values()]
+			.filter((presence) => presence.member)
+			.map((presence) => memberInfo(presence.member, presence.member!.user));
+
 		const text = await askCelestia(
 			{ url: config.relayUrl, token: config.relayToken },
 			{
@@ -85,6 +116,8 @@ client.on(Events.MessageCreate, async (message) => {
 				userName: message.member?.displayName ?? message.author.displayName,
 				message: action.content,
 				replyTo: replyContext(referenced, botId),
+				people: peopleInvolved(memberInfo(message.member, message.author), mentioned, repliedAuthor),
+				online: onlineNow(everyone),
 			},
 		);
 		await reply(message, withWarning(text, action.typoedName));
@@ -92,18 +125,40 @@ client.on(Events.MessageCreate, async (message) => {
 	} catch (error) {
 		log(`Failed to answer in channel ${message.channelId}: ${(error as Error).message}`);
 	}
-});
+}
+
+function createClient(intents: GatewayIntentBits[]): Client {
+	const created = new Client({ intents });
+	created.once(Events.ClientReady, (ready) => log(`Connected as ${ready.user.tag}.`));
+	created.on(Events.MessageCreate, (message) => void onMessage(message));
+	return created;
+}
+
+async function start(): Promise<void> {
+	client = createClient([...BASE_INTENTS, ...PRESENCE_INTENTS]);
+	try {
+		await client.login(config.botToken);
+		log("Presence and member intents are on: Celestia can see who is online.");
+		return;
+	} catch (error) {
+		if (!/disallowed intents/i.test((error as Error).message)) throw error;
+		log("Presence/Server Members intents are not enabled in the Developer Portal; running without them.");
+		await client.destroy();
+	}
+	client = createClient(BASE_INTENTS);
+	await client.login(config.botToken);
+}
 
 setInterval(() => pending.prune(), PRUNE_EVERY_MS).unref();
 
 function shutdown(): void {
 	log("Shutting down.");
-	void client.destroy().finally(() => process.exit(0));
+	void (client?.destroy() ?? Promise.resolve()).finally(() => process.exit(0));
 }
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 
-client.login(config.botToken).catch((error: Error) => {
+start().catch((error: Error) => {
 	console.error(`Login failed: ${error.message}`);
 	if (/disallowed intents/i.test(error.message)) {
 		console.error("Enable the Message Content intent: Developer Portal > Bot > Privileged Gateway Intents.");

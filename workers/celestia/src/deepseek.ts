@@ -31,6 +31,8 @@ export interface ReplyRequest {
 	where: string;
 	mode: ReplyMode;
 	replyTo?: ReplyTarget;
+	/** Live context (lore, roles, presence) from buildContext(), sent as a second system message. */
+	context?: string | null;
 	random?: () => number;
 	fetchFn?: typeof fetch;
 }
@@ -131,6 +133,7 @@ export async function generateReply(request: ReplyRequest): Promise<string> {
 			model: request.model,
 			messages: [
 				{ role: "system", content: request.system },
+				...(request.context ? [{ role: "system", content: request.context }] : []),
 				...request.history.map(({ role, content }) => ({ role, content })),
 				{
 					role: "user",

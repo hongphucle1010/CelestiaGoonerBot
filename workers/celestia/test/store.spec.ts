@@ -7,10 +7,12 @@ import { D1Store, HISTORY_RETENTION_MS, MAX_TURNS_PER_CALLER } from "../src/stor
 const db = (env as unknown as { DB: D1Database }).DB;
 
 beforeAll(async () => {
+	// Drop comments first: they may contain semicolons.
 	const statements = migration
+		.replace(/--.*$/gm, "")
 		.split(";")
 		.map((sql) => sql.trim())
-		.filter((sql) => sql.replace(/--.*$/gm, "").trim() !== "");
+		.filter(Boolean);
 	await db.batch(statements.map((sql) => db.prepare(sql)));
 });
 

@@ -11,7 +11,10 @@ import {
 	truncate,
 	type Interaction,
 } from "./discord";
+import { buildContext, uniquePeople, type OnlineMember, type Person } from "./context";
 import type { CelestiaEnv } from "./env";
+import { D1LoreStore, type LoreStore } from "./lore";
+import { handleLore } from "./loreCommand";
 import { systemPrompt } from "./persona";
 import { D1Store, type Store } from "./store";
 import { verifyDiscordSignature } from "./verify";
@@ -19,6 +22,7 @@ import { verifyDiscordSignature } from "./verify";
 /** Things the handler needs from the outside world; replaced by fakes in tests. */
 export interface Deps {
 	store: Store;
+	lore: LoreStore;
 	discord: DiscordRest;
 	generate: (request: Omit<ReplyRequest, "apiKey" | "model" | "system">) => Promise<string>;
 	now: () => number;
@@ -29,6 +33,7 @@ export interface Deps {
 export function productionDeps(env: CelestiaEnv, ctx: ExecutionContext): Deps {
 	return {
 		store: new D1Store(env.DB),
+		lore: new D1LoreStore(env.DB),
 		discord: new DiscordRest(env.DISCORD_APPLICATION_ID, env.DISCORD_BOT_TOKEN, fetch),
 		generate: (request) =>
 			generateReply({
@@ -56,6 +61,8 @@ export const TEXT = {
 		"`/celestia message` — ask me something; I answer here.",
 		"`/celestiacall message [reply_to]` — I say your line in my style, as my own message.",
 		"Right-click a message › **Apps › Ask Celestia** — I reply to that message.",
+		"`/lore me note` — tell me about yourself; `/lore show` — what I know (Manage Server can set others' notes and server notes).",
+		"Or just talk to me: `Celestia chan~ …`, mention me anywhere, or reply to one of my messages.",
 		"`/ping` — check that I'm awake.",
 	].join("\n"),
 };
@@ -100,6 +107,40 @@ export interface Conversation {
 	mode: ReplyMode;
 	/** Context only: not stored in history. */
 	replyTo?: ReplyTarget;
+	guildId?: string | null;
+	/** The caller's own name when `userName` names someone else (Ask Celestia). */
+	callerName?: string;
+	/** People involved besides the caller (the caller is added automatically). */
+	people?: Person[];
+	online?: OnlineMember[];
+}
+
+/** Lore and presence for this conversation; a lore failure must not stop the reply. */
+async function liveContext(deps: Deps, conversation: Conversation): Promise<string | null> {
+	// The Gateway may describe the caller too (roles, presence): merge that into the caller entry.
+	const described = conversation.people?.find((p) => p.id === conversation.userId);
+	const caller: Person = {
+		...described,
+		id: conversation.userId,
+		name: conversation.callerName ?? conversation.userName,
+		relation: "caller",
+	};
+	const people = uniquePeople([caller, ...(conversation.people ?? [])]);
+	if (!conversation.guildId) return buildContext({ people: [], memberNotes: [], serverNotes: [], online: conversation.online });
+	try {
+		const [memberNotes, serverNotes] = await Promise.all([
+			deps.lore.memberNotes(conversation.guildId, people.map((p) => p.id)),
+			deps.lore.serverNotes(conversation.guildId),
+		]);
+		// Only describe people who have something to say about them, plus the caller.
+		const relevant = people.filter(
+			(p) => p.relation === "caller" || p.roles?.length || p.status || memberNotes.some((n) => n.userId === p.id),
+		);
+		return buildContext({ people: relevant, memberNotes, serverNotes, online: conversation.online });
+	} catch (error) {
+		console.error("Loading lore failed:", (error as Error).message);
+		return buildContext({ people, memberNotes: [], serverNotes: [], online: conversation.online });
+	}
 }
 
 export type ConversationResult = { ok: true; reply: string } | { ok: false; text: string };
@@ -111,7 +152,10 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 		const limit = Number(env.DAILY_AI_LIMIT) || 0;
 		if (!(await deps.store.takeDailyCall(utcDay(deps.now()), limit))) return { ok: false, text: TEXT.tired };
 
-		const history = await deps.store.recentTurns(conversation.scopeId, conversation.userId);
+		const [history, context] = await Promise.all([
+			deps.store.recentTurns(conversation.scopeId, conversation.userId),
+			liveContext(deps, conversation),
+		]);
 		const reply = truncate(
 			await deps.generate({
 				history,
@@ -120,6 +164,7 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 				where: conversation.where,
 				mode: conversation.mode,
 				replyTo: conversation.replyTo,
+				context,
 			}),
 		);
 		await deps.store.appendTurns(
@@ -148,13 +193,14 @@ async function finish(deps: Deps, token: string, work: () => Promise<void>): Pro
 	}
 }
 
-function handleCommand(interaction: Interaction, env: CelestiaEnv, deps: Deps): Response {
+function handleCommand(interaction: Interaction, env: CelestiaEnv, deps: Deps): Response | Promise<Response> {
 	const data = interaction.data;
 	const caller = interaction.member?.user ?? interaction.user;
 	if (!data || !caller) return message(TEXT.unknown, true);
 
 	const base = {
 		scopeId: interaction.guild_id ?? "dm",
+		guildId: interaction.guild_id ?? null,
 		userId: caller.id,
 		userName: displayName(caller, interaction.member?.nick),
 		where: describeWhere(interaction.guild_id),
@@ -162,6 +208,9 @@ function handleCommand(interaction: Interaction, env: CelestiaEnv, deps: Deps): 
 	const channelId = interaction.channel_id;
 
 	switch (data.name) {
+		case COMMAND.lore:
+			return handleLore(interaction, deps.lore, deps.now());
+
 		case COMMAND.ping:
 			return message("Pong! [sips tea]");
 
@@ -211,6 +260,8 @@ function handleCommand(interaction: Interaction, env: CelestiaEnv, deps: Deps): 
 					const result = await converse(env, deps, {
 						...base,
 						userName: displayName(target.author),
+						callerName: base.userName,
+						people: [{ id: target.author.id, name: displayName(target.author), relation: "asked-about" }],
 						message: text,
 						mode: "normal",
 					});

@@ -1,3 +1,5 @@
+import type { OnlinePayload, PersonPayload } from "./presence.ts";
+
 /** Asks the Celestia Worker (POST /relay) for a reply. The Worker holds the AI key and history. */
 
 const TIMEOUT_MS = 25_000;
@@ -23,6 +25,8 @@ export interface RelayPayload {
 	userName: string;
 	message: string;
 	replyTo?: ReplyContext;
+	people?: PersonPayload[];
+	online?: OnlinePayload[];
 }
 
 /** Returns the text to post: Celestia's reply, the Worker's in-character notice, or LAGGED. */

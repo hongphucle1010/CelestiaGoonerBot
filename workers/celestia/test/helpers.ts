@@ -3,6 +3,7 @@ import type { DiscordRest } from "../src/discord";
 import type { CelestiaEnv } from "../src/env";
 import type { Deps } from "../src/interactions";
 import type { Store } from "../src/store";
+import { MAX_SERVER_NOTES, type LoreStore, type MemberNote, type ServerNote } from "../src/lore";
 import type { Turn } from "../src/deepseek";
 
 const encoder = new TextEncoder();
@@ -68,6 +69,39 @@ export class MemoryStore implements Store {
 	}
 }
 
+export class MemoryLore implements LoreStore {
+	members = new Map<string, MemberNote & { updatedBy: string }>();
+	server: (ServerNote & { guildId: string })[] = [];
+	private nextId = 1;
+
+	async memberNotes(guildId: string, userIds: readonly string[]): Promise<MemberNote[]> {
+		return userIds.flatMap((id) => {
+			const note = this.members.get(`${guildId}:${id}`);
+			return note ? [{ userId: note.userId, displayName: note.displayName, note: note.note }] : [];
+		});
+	}
+	async setMemberNote(guildId: string, userId: string, displayName: string, note: string, by: string): Promise<void> {
+		this.members.set(`${guildId}:${userId}`, { userId, displayName, note, updatedBy: by });
+	}
+	async deleteMemberNote(guildId: string, userId: string): Promise<boolean> {
+		return this.members.delete(`${guildId}:${userId}`);
+	}
+	async serverNotes(guildId: string): Promise<ServerNote[]> {
+		return this.server.filter((n) => n.guildId === guildId).map(({ id, note }) => ({ id, note }));
+	}
+	async addServerNote(guildId: string, note: string): Promise<number | null> {
+		if (this.server.filter((n) => n.guildId === guildId).length >= MAX_SERVER_NOTES) return null;
+		const id = this.nextId++;
+		this.server.push({ id, note, guildId });
+		return id;
+	}
+	async deleteServerNote(guildId: string, id: number): Promise<boolean> {
+		const before = this.server.length;
+		this.server = this.server.filter((n) => !(n.guildId === guildId && n.id === id));
+		return this.server.length < before;
+	}
+}
+
 /** Fake dependencies; `settle()` waits for the work the handler deferred. */
 export function makeDeps(reply: string | Error = "ara ara~") {
 	const deferred: Promise<unknown>[] = [];
@@ -81,14 +115,16 @@ export function makeDeps(reply: string | Error = "ara ara~") {
 		return reply;
 	});
 	const store = new MemoryStore();
+	const lore = new MemoryLore();
 	const deps: Deps = {
 		store,
+		lore,
 		discord: discord as unknown as DiscordRest,
 		generate,
 		now: () => Date.UTC(2026, 10, 4, 10),
 		defer: (work) => deferred.push(work),
 	};
-	return { deps, discord, generate, store, settle: () => Promise.all(deferred) };
+	return { deps, discord, generate, store, lore, settle: () => Promise.all(deferred) };
 }
 
 export const GUILD = "300000000000000001";

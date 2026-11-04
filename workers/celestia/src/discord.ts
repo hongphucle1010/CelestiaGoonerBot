@@ -26,6 +26,21 @@ export interface ResolvedMessage {
 	author: DiscordUser;
 }
 
+export interface InteractionOption {
+	name: string;
+	type: number;
+	value?: unknown;
+	/** Present on subcommands. */
+	options?: InteractionOption[];
+}
+
+/** Manage Server, or Administrator (which implies every permission). */
+export function canManageServer(permissions?: string): boolean {
+	if (!permissions || !/^\d+$/.test(permissions)) return false;
+	const bits = BigInt(permissions);
+	return (bits & (1n << 5n)) !== 0n || (bits & (1n << 3n)) !== 0n;
+}
+
 export interface Interaction {
 	id: string;
 	type: number;
@@ -33,14 +48,19 @@ export interface Interaction {
 	application_id: string;
 	guild_id?: string;
 	channel_id?: string;
-	member?: { nick?: string | null; user: DiscordUser };
+	/** `permissions` is the member's permission bitfield in this channel, as a decimal string. */
+	member?: { nick?: string | null; user: DiscordUser; permissions?: string };
 	user?: DiscordUser;
 	data?: {
 		name: string;
 		type: number;
 		target_id?: string;
-		options?: { name: string; type: number; value: unknown }[];
-		resolved?: { messages?: Record<string, ResolvedMessage> };
+		options?: InteractionOption[];
+		resolved?: {
+			messages?: Record<string, ResolvedMessage>;
+			users?: Record<string, DiscordUser>;
+			members?: Record<string, { nick?: string | null }>;
+		};
 	};
 }
 

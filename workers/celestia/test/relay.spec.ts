@@ -86,6 +86,30 @@ describe("POST /relay", () => {
 		expect(response.status).toBe(400);
 	});
 
+	it("turns people, roles and presence from the Gateway into prompt context", async () => {
+		const fakes = makeDeps();
+		await fakes.lore.setMemberNote(GUILD, "800000000000000001", "DaeKo", "wants a girlfriend", USER);
+		const { generate } = await relay(
+			{
+				...valid,
+				people: [
+					{ id: USER, name: "LuckyPear04", relation: "caller", roles: ["Admin"], status: "online", activity: "Strinova" },
+					{ id: "800000000000000001", name: "DaeKo", relation: "mentioned", status: "idle" },
+					{ id: "bad", name: "x", relation: "mentioned" },
+				],
+				online: [{ name: "Lemon", status: "dnd", activity: "Strinova" }, { name: "Ghost", status: "offline" }],
+			},
+			{ fakes },
+		);
+
+		const context = generate.mock.calls[0][0].context ?? "";
+		expect(context).toContain("LuckyPear04 (talking to you; roles: Admin; online, playing Strinova)");
+		expect(context).toContain("DaeKo (mentioned; idle): wants a girlfriend");
+		expect(context).toContain("Online now: Lemon (dnd, playing Strinova)");
+		expect(context).not.toContain("Ghost");
+		expect(context).not.toContain("bad");
+	});
+
 	it("treats a missing guild as a DM", async () => {
 		const { generate } = await relay({ ...valid, guildId: null, guildName: undefined });
 

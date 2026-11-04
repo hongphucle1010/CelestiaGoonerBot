@@ -1,5 +1,7 @@
 import { MAX_PROMPT_LENGTH } from "./commands";
+import { MAX_ONLINE, type OnlineMember, type Person } from "./context";
 import { describeWhere, type ReplyMode, type ReplyTarget } from "./deepseek";
+import { MAX_PEOPLE } from "./lore";
 import type { CelestiaEnv } from "./env";
 import { converse, type Deps } from "./interactions";
 
@@ -25,6 +27,54 @@ export interface RelayRequest {
 	mode?: ReplyMode;
 	/** The message the caller replied to, if any (context for the model). */
 	replyTo?: ReplyTarget;
+	/** People involved (caller, mentioned, replied-to) with roles and presence. */
+	people?: Person[];
+	/** Members online right now. */
+	online?: OnlineMember[];
+}
+
+const RELATIONS = new Set<Person["relation"]>(["caller", "mentioned", "replied-to"]);
+const STATUSES = new Set(["online", "idle", "dnd"]);
+
+function shortString(value: unknown, limit: number): string | undefined {
+	return typeof value === "string" && value.trim() ? Array.from(value.trim()).slice(0, limit).join("") : undefined;
+}
+
+/** Lenient: malformed entries are dropped rather than failing the reply. */
+function parsePeople(value: unknown): Person[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const people: Person[] = [];
+	for (const item of value.slice(0, MAX_PEOPLE)) {
+		if (typeof item !== "object" || item === null) continue;
+		const v = item as Record<string, unknown>;
+		const name = shortString(v.name, MAX_NAME_LENGTH);
+		if (typeof v.id !== "string" || !SNOWFLAKE.test(v.id) || !name || !RELATIONS.has(v.relation as Person["relation"])) continue;
+		const roles = Array.isArray(v.roles)
+			? v.roles.map((r) => shortString(r, 40)).filter((r): r is string => Boolean(r)).slice(0, 5)
+			: undefined;
+		people.push({
+			id: v.id,
+			name,
+			relation: v.relation as Person["relation"],
+			roles,
+			status: STATUSES.has(v.status as string) ? (v.status as string) : undefined,
+			activity: shortString(v.activity, 60),
+		});
+	}
+	return people;
+}
+
+function parseOnline(value: unknown): OnlineMember[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const online: OnlineMember[] = [];
+	for (const item of value.slice(0, MAX_ONLINE)) {
+		if (typeof item !== "object" || item === null) continue;
+		const v = item as Record<string, unknown>;
+		const name = shortString(v.name, 40);
+		if (!name || !STATUSES.has(v.status as string)) continue;
+		online.push({ name, status: v.status as OnlineMember["status"], activity: shortString(v.activity, 40) });
+	}
+	return online;
 }
 
 /** Either Celestia's reply, or an in-character text to post instead (limit reached, lag). */
@@ -79,6 +129,8 @@ function parse(body: unknown): RelayRequest | null {
 		message: clip(b.message, MAX_PROMPT_LENGTH),
 		mode,
 		replyTo,
+		people: parsePeople(b.people),
+		online: parseOnline(b.online),
 	};
 }
 
@@ -106,6 +158,9 @@ export async function handleRelay(request: Request, env: CelestiaEnv, deps: Deps
 		message: relay.message,
 		mode: relay.mode ?? "normal",
 		replyTo: relay.replyTo,
+		guildId: relay.guildId ?? null,
+		people: relay.people,
+		online: relay.online,
 	});
 	const response: RelayResponse = result.ok ? { reply: result.reply } : { error: "unavailable", text: result.text };
 	return json(response);
