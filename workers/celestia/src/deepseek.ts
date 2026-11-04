@@ -12,6 +12,14 @@ export interface Turn {
 	content: string;
 }
 
+/** The Discord message the caller replied to, given to the model as context only. */
+export interface ReplyTarget {
+	authorName: string;
+	/** True when it is one of Celestia's own messages. */
+	fromCelestia: boolean;
+	content: string;
+}
+
 export interface ReplyRequest {
 	apiKey: string;
 	model: string;
@@ -22,6 +30,7 @@ export interface ReplyRequest {
 	/** Where the conversation happens, from describeWhere(). */
 	where: string;
 	mode: ReplyMode;
+	replyTo?: ReplyTarget;
 	random?: () => number;
 	fetchFn?: typeof fetch;
 }
@@ -79,6 +88,7 @@ export function formatUserPrompt(
 	where: string,
 	mode: ReplyMode,
 	random: () => number = Math.random,
+	replyTo?: ReplyTarget,
 ): string {
 	const modeLines =
 		mode === "styleRewrite"
@@ -99,6 +109,13 @@ export function formatUserPrompt(
 		"Discord context:",
 		`Where: ${where}`,
 		`User: ${userName}`,
+		...(replyTo
+			? [
+					replyTo.fromCelestia
+						? `Replying to your earlier message: ${replyTo.content}`
+						: `Replying to ${replyTo.authorName}'s message: ${replyTo.content}`,
+				]
+			: []),
 		`Message: ${message}`,
 	].join("\n");
 }
@@ -117,7 +134,14 @@ export async function generateReply(request: ReplyRequest): Promise<string> {
 				...request.history.map(({ role, content }) => ({ role, content })),
 				{
 					role: "user",
-					content: formatUserPrompt(request.message, request.userName, request.where, request.mode, random),
+					content: formatUserPrompt(
+						request.message,
+						request.userName,
+						request.where,
+						request.mode,
+						random,
+						request.replyTo,
+					),
 				},
 			],
 			// deepseek-flash thinks by default: the reasoning would use up max_tokens (empty answer),

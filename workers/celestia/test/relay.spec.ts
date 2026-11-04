@@ -67,6 +67,25 @@ describe("POST /relay", () => {
 		expect(generate).not.toHaveBeenCalled();
 	});
 
+	it("passes the replied-to message to the model as context, not as history", async () => {
+		const replyTo = { authorName: "DaeKo", fromCelestia: false, content: "I missed every shot" };
+		const { generate, store } = await relay({ ...valid, message: "what do you think?", replyTo });
+
+		expect(generate.mock.calls[0][0].replyTo).toEqual(replyTo);
+		expect((await store.recentTurns(GUILD, USER))[0]).toEqual({ role: "user", content: "what do you think?" });
+	});
+
+	it.each([
+		["a non-object", "hi"],
+		["a missing author", { fromCelestia: false, content: "x" }],
+		["a non-boolean flag", { authorName: "a", fromCelestia: "yes", content: "x" }],
+		["empty content", { authorName: "a", fromCelestia: true, content: " " }],
+	])("rejects replyTo with %s", async (_label, replyTo) => {
+		const { response } = await relay({ ...valid, replyTo });
+
+		expect(response.status).toBe(400);
+	});
+
 	it("treats a missing guild as a DM", async () => {
 		const { generate } = await relay({ ...valid, guildId: null, guildName: undefined });
 

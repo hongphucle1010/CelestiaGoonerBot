@@ -8,12 +8,21 @@ export interface RelayConfig {
 	token: string;
 }
 
+/** The message being replied to, so Celestia knows what "this" refers to. */
+export interface ReplyContext {
+	authorName: string;
+	/** True when the replied-to message is one of Celestia's own. */
+	fromCelestia: boolean;
+	content: string;
+}
+
 export interface RelayPayload {
 	guildId: string | null;
 	guildName?: string;
 	userId: string;
 	userName: string;
 	message: string;
+	replyTo?: ReplyContext;
 }
 
 /** Returns the text to post: Celestia's reply, the Worker's in-character notice, or LAGGED. */

@@ -1,5 +1,5 @@
 import { MAX_PROMPT_LENGTH } from "./commands";
-import { describeWhere, type ReplyMode } from "./deepseek";
+import { describeWhere, type ReplyMode, type ReplyTarget } from "./deepseek";
 import type { CelestiaEnv } from "./env";
 import { converse, type Deps } from "./interactions";
 
@@ -13,6 +13,7 @@ import { converse, type Deps } from "./interactions";
 const SNOWFLAKE = /^\d{17,20}$/;
 const BEARER = "Bearer ";
 const MAX_NAME_LENGTH = 100;
+const MAX_CONTEXT_LENGTH = 1000;
 const encoder = new TextEncoder();
 
 export interface RelayRequest {
@@ -22,6 +23,8 @@ export interface RelayRequest {
 	userName: string;
 	message: string;
 	mode?: ReplyMode;
+	/** The message the caller replied to, if any (context for the model). */
+	replyTo?: ReplyTarget;
 }
 
 /** Either Celestia's reply, or an in-character text to post instead (limit reached, lag). */
@@ -41,6 +44,20 @@ async function safeEqual(a: string, b: string): Promise<boolean> {
 	return difference === 0;
 }
 
+function clip(text: string, limit: number): string {
+	return Array.from(text.trim()).slice(0, limit).join("");
+}
+
+/** undefined: absent; null: present but malformed (the request is rejected). */
+function parseReplyTo(value: unknown): ReplyTarget | undefined | null {
+	if (value === undefined || value === null) return undefined;
+	if (typeof value !== "object" || Array.isArray(value)) return null;
+	const v = value as Record<string, unknown>;
+	if (typeof v.authorName !== "string" || !v.authorName.trim() || v.authorName.length > MAX_NAME_LENGTH) return null;
+	if (typeof v.fromCelestia !== "boolean" || typeof v.content !== "string" || !v.content.trim()) return null;
+	return { authorName: v.authorName.trim(), fromCelestia: v.fromCelestia, content: clip(v.content, MAX_CONTEXT_LENGTH) };
+}
+
 function parse(body: unknown): RelayRequest | null {
 	if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
 	const b = body as Record<string, unknown>;
@@ -52,13 +69,16 @@ function parse(body: unknown): RelayRequest | null {
 	if (typeof b.userName !== "string" || !b.userName.trim() || b.userName.length > MAX_NAME_LENGTH) return null;
 	if (typeof b.message !== "string" || !b.message.trim()) return null;
 	if (mode !== "normal" && mode !== "styleRewrite") return null;
+	const replyTo = parseReplyTo(b.replyTo);
+	if (replyTo === null) return null;
 	return {
 		guildId,
 		guildName: b.guildName as string | undefined,
 		userId: b.userId,
 		userName: b.userName.trim(),
-		message: Array.from(b.message.trim()).slice(0, MAX_PROMPT_LENGTH).join(""),
+		message: clip(b.message, MAX_PROMPT_LENGTH),
 		mode,
+		replyTo,
 	};
 }
 
@@ -85,6 +105,7 @@ export async function handleRelay(request: Request, env: CelestiaEnv, deps: Deps
 		where: describeWhere(relay.guildId, relay.guildName),
 		message: relay.message,
 		mode: relay.mode ?? "normal",
+		replyTo: relay.replyTo,
 	});
 	const response: RelayResponse = result.ok ? { reply: result.reply } : { error: "unavailable", text: result.text };
 	return json(response);

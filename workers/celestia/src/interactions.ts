@@ -1,5 +1,5 @@
 import { COMMAND, MAX_PROMPT_LENGTH } from "./commands";
-import { describeWhere, generateReply, type ReplyMode, type ReplyRequest } from "./deepseek";
+import { describeWhere, generateReply, type ReplyMode, type ReplyRequest, type ReplyTarget } from "./deepseek";
 import {
 	CallbackType,
 	CommandType,
@@ -98,6 +98,8 @@ export interface Conversation {
 	where: string;
 	message: string;
 	mode: ReplyMode;
+	/** Context only: not stored in history. */
+	replyTo?: ReplyTarget;
 }
 
 export type ConversationResult = { ok: true; reply: string } | { ok: false; text: string };
@@ -117,6 +119,7 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 				userName: conversation.userName,
 				where: conversation.where,
 				mode: conversation.mode,
+				replyTo: conversation.replyTo,
 			}),
 		);
 		await deps.store.appendTurns(

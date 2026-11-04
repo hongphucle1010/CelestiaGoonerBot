@@ -104,11 +104,33 @@ export class PendingSummons {
 	}
 }
 
+function mentionPattern(botId: string): RegExp {
+	return new RegExp(`<@!?${botId}>`, "g");
+}
+
+/** True when the bot is mentioned anywhere in the text, not only at the start. */
+export function mentionsBot(text: string, botId: string): boolean {
+	return mentionPattern(botId).test(text);
+}
+
+/** Replaces the bot's mentions with her name, so "what do you think <@bot>?" still reads well. */
+export function withoutMentions(text: string, botId: string): string {
+	return text.replace(mentionPattern(botId), "Celestia").replace(/[ \t]{2,}/g, " ").trim();
+}
+
 /**
- * Decides what to do with a message. `pendingKey` identifies the author in this channel.
- * Order follows the old bot: mention, summon with text, bare summon, pending follow-up.
+ * Decides what to do with a message. `pendingKey` identifies the author in this channel;
+ * `repliedToBot` is true when the message is a Discord reply to one of Celestia's messages.
+ * Order: mention or summon at the start (as the old bot), then a mention anywhere or a
+ * reply to Celestia, then the follow-up to a bare summon.
  */
-export function decide(text: string, botId: string, pending: PendingSummons, pendingKey: string): Action {
+export function decide(
+	text: string,
+	botId: string,
+	pending: PendingSummons,
+	pendingKey: string,
+	repliedToBot = false,
+): Action {
 	const invocation = parseMention(text, botId) ?? parseSummon(text);
 	if (invocation?.content) {
 		pending.consume(pendingKey);
@@ -117,6 +139,18 @@ export function decide(text: string, botId: string, pending: PendingSummons, pen
 	if (invocation) {
 		pending.arm(pendingKey);
 		return { kind: "greet", typoedName: invocation.typoedName };
+	}
+
+	const mentioned = mentionsBot(text, botId);
+	if (mentioned || repliedToBot) {
+		const content = withoutMentions(text, botId);
+		pending.consume(pendingKey);
+		if (content && content !== "Celestia") return { kind: "ask", content, typoedName: null };
+		if (mentioned) {
+			pending.arm(pendingKey);
+			return { kind: "greet", typoedName: null };
+		}
+		return { kind: "none" }; // a reply with no text (e.g. only an image)
 	}
 	if (text.trim() && pending.consume(pendingKey)) {
 		return { kind: "ask", content: text.trim(), typoedName: null };

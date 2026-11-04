@@ -1,9 +1,10 @@
 import { Client, Events, GatewayIntentBits, type Message } from "discord.js";
 import { loadConfig, type Config } from "./config.ts";
-import { askCelestia } from "./relay.ts";
+import { askCelestia, type ReplyContext } from "./relay.ts";
 import { decide, PendingSummons, typoWarning } from "./triggers.ts";
 
 const MAX_LENGTH = 2000;
+const MAX_CONTEXT_LENGTH = 1000;
 const PRUNE_EVERY_MS = 10 * 60 * 1000;
 
 function log(text: string): void {
@@ -37,12 +38,36 @@ function reply(message: Message, content: string) {
 	return message.reply({ content, allowedMentions: { parse: [], repliedUser: true } });
 }
 
+/** The message this one replies to, if any; discord.js usually has it from the payload. */
+async function referencedMessage(message: Message): Promise<Message | null> {
+	if (!message.reference?.messageId) return null;
+	try {
+		return await message.fetchReference();
+	} catch {
+		return null;
+	}
+}
+
+function replyContext(referenced: Message | null, botId: string): ReplyContext | undefined {
+	const content = referenced?.content.trim();
+	if (!referenced || !content) return undefined;
+	return {
+		authorName: referenced.member?.displayName ?? referenced.author.displayName,
+		fromCelestia: referenced.author.id === botId,
+		content: Array.from(content).slice(0, MAX_CONTEXT_LENGTH).join(""),
+	};
+}
+
 client.once(Events.ClientReady, (ready) => log(`Connected as ${ready.user.tag}.`));
 
 client.on(Events.MessageCreate, async (message) => {
 	if (message.author.bot || !message.inGuild() || !client.user) return;
 
-	const action = decide(message.content, client.user.id, pending, `${message.channelId}:${message.author.id}`);
+	const botId = client.user.id;
+	// Only look up the replied-to message when the message is a reply at all.
+	const referenced = message.reference ? await referencedMessage(message) : null;
+	const repliedToBot = referenced?.author.id === botId;
+	const action = decide(message.content, botId, pending, `${message.channelId}:${message.author.id}`, repliedToBot);
 	if (action.kind === "none") return;
 
 	try {
@@ -59,6 +84,7 @@ client.on(Events.MessageCreate, async (message) => {
 				userId: message.author.id,
 				userName: message.member?.displayName ?? message.author.displayName,
 				message: action.content,
+				replyTo: replyContext(referenced, botId),
 			},
 		);
 		await reply(message, withWarning(text, action.typoedName));

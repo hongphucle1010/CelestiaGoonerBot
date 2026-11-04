@@ -64,6 +64,27 @@ describe("formatUserPrompt", () => {
 	});
 });
 
+describe("reply context in the prompt", () => {
+	it("names whose message is being replied to", () => {
+		const prompt = formatUserPrompt("you sure?", "Lucky", "g", "normal", () => 0, {
+			authorName: "Lemon",
+			fromCelestia: false,
+			content: "I'm cool",
+		});
+		expect(prompt).toContain("Replying to Lemon's message: I'm cool");
+		expect(prompt.indexOf("Replying to")).toBeLessThan(prompt.indexOf("Message: you sure?"));
+	});
+
+	it("tells Celestia when the reply is to her own message", () => {
+		const prompt = formatUserPrompt("no", "Lucky", "g", "normal", () => 0, {
+			authorName: "CelestiaGooner",
+			fromCelestia: true,
+			content: "skill issue",
+		});
+		expect(prompt).toContain("Replying to your earlier message: skill issue");
+	});
+});
+
 describe("describeWhere", () => {
 	it("never calls a server channel a DM, even without the server's name", () => {
 		expect(describeWhere("300000000000000001")).toBe("a channel in the Discord server");

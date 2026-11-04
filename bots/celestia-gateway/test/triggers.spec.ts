@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { decide, parseMention, parseSummon, PendingSummons, typoWarning } from "../src/triggers.ts";
+import { decide, mentionsBot, parseMention, parseSummon, PendingSummons, typoWarning, withoutMentions } from "../src/triggers.ts";
 
 const BOT = "900000000000000001";
 
@@ -93,6 +93,43 @@ describe("decide", () => {
 		pending.prune();
 
 		expect(pending.size).toBe(0);
+	});
+});
+
+describe("mentions anywhere and replies to Celestia", () => {
+	const fresh = () => new PendingSummons(() => 0, 60_000);
+
+	it("answers a mention in the middle or at the end of a message", () => {
+		expect(decide(`what do you think <@${BOT}>?`, BOT, fresh(), "c:u")).toEqual({
+			kind: "ask",
+			content: "what do you think Celestia?",
+			typoedName: null,
+		});
+		expect(decide(`lol <@!${BOT}>`, BOT, fresh(), "c:u").kind).toBe("ask");
+	});
+
+	it("answers a reply to one of her messages, even without her name", () => {
+		expect(decide("no you're wrong", BOT, fresh(), "c:u", true)).toEqual({
+			kind: "ask",
+			content: "no you're wrong",
+			typoedName: null,
+		});
+	});
+
+	it("ignores a reply to her that has no text (e.g. only an image)", () => {
+		expect(decide("  ", BOT, fresh(), "c:u", true)).toEqual({ kind: "none" });
+	});
+
+	it("still ignores replies to other people that do not mention her", () => {
+		expect(decide("agreed", BOT, fresh(), "c:u", false)).toEqual({ kind: "none" });
+	});
+
+	it("finds and replaces her mentions only", () => {
+		expect(mentionsBot(`hi <@${BOT}>`, BOT)).toBe(true);
+		expect(mentionsBot("hi <@111111111111111111>", BOT)).toBe(false);
+		expect(withoutMentions(`hey <@${BOT}>  and <@111111111111111111>`, BOT)).toBe(
+			"hey Celestia and <@111111111111111111>",
+		);
 	});
 });
 
