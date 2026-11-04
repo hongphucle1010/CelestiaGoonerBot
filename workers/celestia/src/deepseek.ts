@@ -2,10 +2,11 @@
 
 const ENDPOINT = "https://api.deepseek.com/chat/completions";
 const TIMEOUT_MS = 20_000; // well inside the Worker's 30 s waitUntil window
-const MAX_TOKENS = 80;
+/** Banter stays short; game answers need room for numbers; /wiki answers a bit more. */
+export const MAX_TOKENS = { chat: 80, withKnowledge: 180, wiki: 320 } as const;
 
 /** normal: answer the caller. styleRewrite: say the caller's line in Celestia's voice. */
-export type ReplyMode = "normal" | "styleRewrite";
+export type ReplyMode = "normal" | "styleRewrite" | "wiki";
 
 export interface Turn {
 	role: "user" | "assistant";
@@ -35,6 +36,8 @@ export interface ReplyRequest {
 	context?: string | null;
 	/** Which custom emotes she may use, from emojiInstructions(). */
 	emotes?: string | null;
+	/** Strinova wiki excerpts from knowledgeContext(), sent as a system message. */
+	knowledge?: string | null;
 	random?: () => number;
 	fetchFn?: typeof fetch;
 }
@@ -95,7 +98,12 @@ export function formatUserPrompt(
 	replyTo?: ReplyTarget,
 ): string {
 	const modeLines =
-		mode === "styleRewrite"
+		mode === "wiki"
+			? [
+					"This is a question about the game Strinova. Answer it accurately from the wiki excerpts, in up to 5 short sentences, still in character.",
+					"Give the concrete facts (names, numbers, modes). If the excerpts do not contain the answer, say so plainly.",
+				]
+			: mode === "styleRewrite"
 			? [
 					"Restate the caller's idea in your own style while preserving the core meaning.",
 					"Do not narrate about the caller (no 'you said', no 'spreading rumors', no meta commentary).",
@@ -107,7 +115,7 @@ export function formatUserPrompt(
 	return [
 		"Stay fully in character and reply with one short Discord-style message.",
 		"Do not explain your reasoning.",
-		"Keep the response under 2 sentences.",
+		...(mode === "wiki" ? [] : ["Keep the response under 2 sentences, unless a game question needs a few more for the facts."]),
 		...modeLines,
 		"",
 		"Discord context:",
@@ -137,6 +145,7 @@ export async function generateReply(request: ReplyRequest): Promise<string> {
 				{ role: "system", content: request.system },
 				...(request.context ? [{ role: "system", content: request.context }] : []),
 				...(request.emotes ? [{ role: "system", content: request.emotes }] : []),
+				...(request.knowledge ? [{ role: "system", content: request.knowledge }] : []),
 				...request.history.map(({ role, content }) => ({ role, content })),
 				{
 					role: "user",
@@ -153,8 +162,9 @@ export async function generateReply(request: ReplyRequest): Promise<string> {
 			// deepseek-flash thinks by default: the reasoning would use up max_tokens (empty answer),
 			// cost output tokens and ignore temperature. Short banter needs no reasoning.
 			thinking: { type: "disabled" },
-			temperature: request.mode === "styleRewrite" ? 1.35 : 1.1,
-			max_tokens: MAX_TOKENS,
+			temperature: request.mode === "styleRewrite" ? 1.35 : request.mode === "wiki" ? 0.8 : 1.1,
+			max_tokens:
+				request.mode === "wiki" ? MAX_TOKENS.wiki : request.knowledge ? MAX_TOKENS.withKnowledge : MAX_TOKENS.chat,
 			stream: false,
 		}),
 		signal: AbortSignal.timeout(TIMEOUT_MS),

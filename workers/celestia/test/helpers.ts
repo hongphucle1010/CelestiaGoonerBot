@@ -125,6 +125,8 @@ export function makeDeps(reply: string | Error = "ara ara~") {
 		generate,
 		now: () => Date.UTC(2026, 10, 4, 10),
 		emojis: async () => new Map(),
+		wiki: { titles: async () => [], search: async () => [] },
+		wikiTitles: async () => [],
 		defer: (work) => deferred.push(work),
 	};
 	return { deps, discord, generate, store, lore, settle: () => Promise.all(deferred) };

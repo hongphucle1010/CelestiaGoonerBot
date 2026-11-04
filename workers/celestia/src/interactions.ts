@@ -14,6 +14,8 @@ import {
 import { buildContext, uniquePeople, type OnlineMember, type Person } from "./context";
 import type { CelestiaEnv } from "./env";
 import { cachedCatalog, emojiInstructions, renderEmojis, type EmojiCatalog } from "./emoji";
+import { cachedValue } from "./cache";
+import { D1WikiStore, findExcerpts, knowledgeContext, planLookup, sources, type WikiStore } from "./wiki";
 import { D1LoreStore, type LoreStore } from "./lore";
 import { handleLore } from "./loreCommand";
 import { SYSTEM_PROMPT } from "./persona";
@@ -29,21 +31,29 @@ export interface Deps {
 	now: () => number;
 	/** Celestia's custom emotes; empty when none or when Discord cannot be reached. */
 	emojis: () => Promise<EmojiCatalog>;
+	wiki: WikiStore;
+	/** Wiki page titles (cached), used to spot game questions. */
+	wikiTitles: () => Promise<string[]>;
 	/** Runs work after the response is sent (ctx.waitUntil in production). */
 	defer: (work: Promise<unknown>) => void;
 }
 
 /** One cached emoji loader per Worker isolate, created on first use. */
 let emojiLoader: (() => Promise<EmojiCatalog>) | null = null;
+let wikiTitleLoader: (() => Promise<string[]>) | null = null;
 
 export function productionDeps(env: CelestiaEnv, ctx: ExecutionContext): Deps {
 	const discord = new DiscordRest(env.DISCORD_APPLICATION_ID, env.DISCORD_BOT_TOKEN, fetch);
 	emojiLoader ??= cachedCatalog(() => discord.applicationEmojis());
+	const wiki = new D1WikiStore(env.DB);
+	wikiTitleLoader ??= cachedValue("wiki titles", () => wiki.titles(), [] as string[]);
 	return {
 		store: new D1Store(env.DB),
 		lore: new D1LoreStore(env.DB),
 		discord,
 		emojis: emojiLoader,
+		wiki,
+		wikiTitles: wikiTitleLoader,
 		generate: (request) =>
 			generateReply({
 				...request,
@@ -70,6 +80,7 @@ export const TEXT = {
 		"`/celestia message` — ask me something; I answer here.",
 		"`/celestiacall message [reply_to]` — I say your line in my style, as my own message.",
 		"Right-click a message › **Apps › Ask Celestia** — I reply to that message.",
+		"`/wiki question` — ask me about Strinova (characters, skills, weapons, maps); I answer from the wiki.",
 		"`/lore me note` — tell me about yourself; `/lore show` — what I know (Manage Server can set others' notes and server notes).",
 		"Or just talk to me: `Celestia chan~ …`, mention me anywhere, or reply to one of my messages.",
 		"`/ping` — check that I'm awake.",
@@ -152,7 +163,23 @@ async function liveContext(deps: Deps, conversation: Conversation): Promise<stri
 	}
 }
 
-type ConversationResult = { ok: true; reply: string } | { ok: false; text: string };
+type ConversationResult =
+	| { ok: true; reply: string; sources: { title: string; url: string }[] }
+	| { ok: false; text: string };
+
+/** Wiki excerpts when the message is about the game (always for /wiki); never fails the reply. */
+async function gameKnowledge(deps: Deps, conversation: Conversation) {
+	if (conversation.mode === "styleRewrite") return [];
+	try {
+		const titles = await deps.wikiTitles();
+		const lookupText = [conversation.message, conversation.replyTo?.content].filter(Boolean).join("\n");
+		const plan = planLookup(lookupText, titles, conversation.mode === "wiki");
+		return plan ? await findExcerpts(deps.wiki, lookupText, plan) : [];
+	} catch (error) {
+		console.error("Wiki lookup failed:", (error as Error).message);
+		return [];
+	}
+}
 
 /** Daily cap, history in, DeepSeek, history out. Never throws. Shared by commands and /relay. */
 export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conversation): Promise<ConversationResult> {
@@ -161,10 +188,11 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 		const limit = Number(env.DAILY_AI_LIMIT) || 0;
 		if (!(await deps.store.takeDailyCall(utcDay(deps.now()), limit))) return { ok: false, text: TEXT.tired };
 
-		const [history, context, emojis] = await Promise.all([
+		const [history, context, emojis, excerpts] = await Promise.all([
 			deps.store.recentTurns(conversation.scopeId, conversation.userId),
 			liveContext(deps, conversation),
 			deps.emojis(),
+			gameKnowledge(deps, conversation),
 		]);
 		// History keeps the short ":name:" form; the posted reply gets real emoji markup.
 		const raw = truncate(
@@ -177,6 +205,7 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 				replyTo: conversation.replyTo,
 				context,
 				emotes: emojiInstructions(emojis),
+				knowledge: knowledgeContext(excerpts),
 			}),
 		);
 		const reply = truncate(renderEmojis(raw, emojis));
@@ -189,7 +218,7 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 			],
 			deps.now(),
 		);
-		return { ok: true, reply };
+		return { ok: true, reply, sources: sources(excerpts) };
 	} catch (error) {
 		console.error("Celestia conversation failed:", (error as Error).message);
 		return { ok: false, text: TEXT.lagged };
@@ -239,6 +268,27 @@ function handleCommand(interaction: Interaction, env: CelestiaEnv, deps: Deps): 
 					const result = await converse(env, deps, { ...base, message: text, mode: "normal" });
 					const question = `> **${base.userName}:** ${text.replace(/\n/g, "\n> ")}`;
 					await deps.discord.editOriginal(interaction.token, `${question}\n${result.ok ? result.reply : result.text}`);
+				}),
+			);
+			return deferred(false);
+		}
+
+		case COMMAND.wiki: {
+			const text = stringOption(interaction, "question")?.slice(0, MAX_PROMPT_LENGTH);
+			if (!text) return message(TEXT.empty, true);
+			deps.defer(
+				finish(deps, interaction.token, async () => {
+					const result = await converse(env, deps, { ...base, message: text, mode: "wiki" });
+					const question = `> **${base.userName}:** ${text.replace(/\n/g, "\n> ")}`;
+					// Subtext line with the pages used: the wiki's CC BY-SA licence asks for attribution.
+					const credit =
+						result.ok && result.sources.length
+							? `\n-# Source: ${result.sources.map((s) => `[${s.title}](<${s.url}>)`).join(" · ")} (Strinova Wiki, CC BY-SA 4.0)`
+							: "";
+					await deps.discord.editOriginal(
+						interaction.token,
+						`${question}\n${result.ok ? result.reply : result.text}${credit}`,
+					);
 				}),
 			);
 			return deferred(false);

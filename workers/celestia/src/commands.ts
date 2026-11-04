@@ -10,6 +10,7 @@ export const COMMAND = {
 	call: "celestiacall",
 	askAboutMessage: "Ask Celestia",
 	lore: "lore",
+	wiki: "wiki",
 } as const;
 
 /** Subcommands of /lore. */
@@ -73,6 +74,20 @@ export const COMMAND_DEFINITIONS = [
 				name: "reply_to",
 				description: "Message link or ID in this channel to reply to",
 				required: false,
+			},
+		],
+	},
+	{
+		type: 1,
+		name: COMMAND.wiki,
+		description: "Ask Celestia about Strinova: characters, skills, weapons, maps. Answers from the wiki.",
+		options: [
+			{
+				type: STRING,
+				name: "question",
+				description: "For example: what does Celestia's ultimate do?",
+				required: true,
+				max_length: MAX_PROMPT_LENGTH,
 			},
 		],
 	},

@@ -10,7 +10,8 @@
 		"test": "vitest",
 		"cf-typegen": "wrangler types",
 		"db:migrate:local": "wrangler d1 migrations apply celestia --local",
-		"register-commands": "node --env-file=.dev.vars scripts/register-commands.ts"
+		"register-commands": "node --env-file=.dev.vars scripts/register-commands.ts",
+		"wiki:sync": "node scripts/wiki-sync.ts"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-plugin": "1.5.1",
