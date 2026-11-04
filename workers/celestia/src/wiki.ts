@@ -36,6 +36,31 @@ const GAME_WORDS =
 
 /** "Celestia" is a page but also the bot's own name, said in almost every message to her. */
 const OWN_NAME = "celestia";
+const OWN_PAGE = "Celestia";
+/** Messages are addressed to her, so "your ult" means Celestia's ult. */
+const SECOND_PERSON = /\b(you|your|yours|yourself|u|ur)\b/i;
+
+/**
+ * Player shorthand mapped to the wiki's words: FTS5 matches whole (stemmed) words, so "ult"
+ * would never find "Ultimate". Skill words also pull in "skill", which favours Skills sections.
+ */
+const SYNONYMS: Record<string, string[]> = {
+	ult: ["ultimate", "skill"],
+	ulti: ["ultimate", "skill"],
+	ultimate: ["skill"],
+	tac: ["tactical", "skill"],
+	tactical: ["skill"],
+	passive: ["skill"],
+	active: ["skill"],
+	cd: ["cooldown"],
+	dmg: ["damage"],
+	hp: ["health"],
+	ammo: ["magazine"],
+	mag: ["magazine"],
+	smg: ["submachine"],
+	ar: ["assault", "rifle"],
+	sniper: ["sniper", "rifle"],
+};
 
 const STOP_WORDS = new Set(
 	"the and for are but not you your what whats how does did can with that this have has her his its was were who why when which about from into tell me give know there their they them than then just like does".split(" "),
@@ -82,7 +107,10 @@ export function mentionedTitles(message: string, titles: readonly string[]): str
 
 /** An FTS5 query: the message's meaningful words, each quoted (so no FTS syntax gets through), ORed. */
 export function ftsQuery(message: string): string | null {
-	const words = [...new Set(message.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])]
+	const raw = message.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
+	const words = [
+		...new Set(raw.flatMap((w) => [...(w.length >= 3 || SYNONYMS[w] ? [w] : []), ...(SYNONYMS[w] ?? [])])),
+	]
 		.filter((w) => !STOP_WORDS.has(w))
 		.slice(0, MAX_TERMS);
 	return words.length ? words.map((w) => `"${w}"`).join(" OR ") : null;
@@ -96,7 +124,8 @@ export function planLookup(
 ): { pages: string[] } | null {
 	const named = mentionedTitles(message, titles);
 	const gameWords = GAME_WORDS.test(message);
-	const pages = always || gameWords ? named : named.filter((t) => t.toLowerCase() !== OWN_NAME);
+	const aboutHerself = gameWords && SECOND_PERSON.test(message) && titles.includes(OWN_PAGE) && !named.includes(OWN_PAGE);
+	const pages = always || gameWords ? (aboutHerself ? [OWN_PAGE, ...named] : named) : named.filter((t) => t.toLowerCase() !== OWN_NAME);
 	if (!always && !gameWords && pages.length === 0) return null;
 	// Damage tables live on "<Character>/damage" pages.
 	const withDamage = /\b(damage|dmg)\b/i.test(message)

@@ -99,6 +99,12 @@ describe("planLookup", () => {
 		expect(planLookup("best maps for ranked", titles)).toEqual({ pages: [] });
 	});
 
+	it('reads "your skill" as a question about Celestia herself', () => {
+		expect(planLookup("what is the cooldown of your tactical skill?", titles)).toEqual({ pages: ["Celestia"] });
+		expect(planLookup("is your ult better than Lawine's?", titles)).toEqual({ pages: ["Celestia", "Lawine"] });
+		expect(planLookup("how are you", titles)).toBeNull();
+	});
+
 	it("adds the damage page when damage is asked about", () => {
 		expect(planLookup("Celestia damage numbers", titles)?.pages).toEqual(["Celestia", "Celestia/damage"]);
 	});
@@ -113,8 +119,13 @@ describe("planLookup", () => {
 });
 
 describe("ftsQuery", () => {
+	it("expands player shorthand to the wiki's words", () => {
+		expect(ftsQuery("what does Lawine ult do")).toBe('"lawine" OR "ult" OR "ultimate" OR "skill"');
+		expect(ftsQuery("cd of her tac")).toBe('"cd" OR "cooldown" OR "tac" OR "tactical" OR "skill"');
+	});
+
 	it("quotes each meaningful word so FTS syntax cannot get through", () => {
-		expect(ftsQuery('What is Celestia\'s ult? "OR" NEAR(x) *')).toBe('"celestia" OR "ult" OR "near"');
+		expect(ftsQuery('What is Celestia\'s ult? "OR" NEAR(x) *')).toBe('"celestia" OR "ult" OR "ultimate" OR "skill" OR "near"');
 		expect(ftsQuery("is it ok")).toBeNull();
 	});
 });
