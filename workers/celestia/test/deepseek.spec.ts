@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { formatUserPrompt, generateReply, type ReplyRequest } from "../src/deepseek";
+import { describeWhere, formatUserPrompt, generateReply, type ReplyRequest } from "../src/deepseek";
 
 function deepseekReturning(status: number, body: unknown) {
 	return vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }));
@@ -13,7 +13,7 @@ function request(overrides: Partial<ReplyRequest> = {}): ReplyRequest {
 		history: [{ role: "user", content: "earlier" }],
 		message: "hi",
 		userName: "LuckyPear04",
-		guildName: "Strinova",
+		where: 'the Discord server "Strinova"',
 		mode: "normal",
 		random: () => 0,
 		fetchFn: deepseekReturning(200, { choices: [{ message: { content: "  ara ara  " } }] }),
@@ -62,8 +62,12 @@ describe("formatUserPrompt", () => {
 		expect(formatUserPrompt("x", "u", "g", "normal")).not.toContain("Restate");
 		expect(formatUserPrompt("x", "u", "g", "styleRewrite", () => 0)).toContain("Tone target: smug tease.");
 	});
+});
 
-	it("says Direct message outside a server", () => {
-		expect(formatUserPrompt("x", "u", undefined, "normal")).toContain("Server: Direct message");
+describe("describeWhere", () => {
+	it("never calls a server channel a DM, even without the server's name", () => {
+		expect(describeWhere("300000000000000001")).toBe("a channel in the Discord server");
+		expect(describeWhere("300000000000000001", "Strinova")).toBe('the Discord server "Strinova"');
+		expect(describeWhere(undefined)).toBe("a direct message");
 	});
 });

@@ -62,7 +62,13 @@ describe("/celestia", () => {
 
 		expect(body).toEqual({ type: 5 });
 		expect(generate).toHaveBeenCalledWith(
-			expect.objectContaining({ message: "am I good at aim?", userName: "LuckyPear04", mode: "normal", history: [] }),
+			expect.objectContaining({
+				message: "am I good at aim?",
+				userName: "LuckyPear04",
+				mode: "normal",
+				history: [],
+				where: "a channel in the Discord server",
+			}),
 		);
 		expect(discord.editOriginal).toHaveBeenCalledWith(
 			"interaction-token",

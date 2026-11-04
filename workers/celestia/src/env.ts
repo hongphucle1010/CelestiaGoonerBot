@@ -11,6 +11,8 @@ export interface CelestiaEnv {
 	DEEPSEEK_MODEL: string;
 	/** Maximum DeepSeek calls per UTC day, as a decimal string. */
 	DAILY_AI_LIMIT: string;
+	/** Shared secret the Gateway process (bots/celestia-gateway) sends to POST /relay. */
+	RELAY_TOKEN?: string;
 	/** Optional server-specific persona notes, kept out of the repo. */
 	CELESTIA_SERVER_CONTEXT?: string;
 }

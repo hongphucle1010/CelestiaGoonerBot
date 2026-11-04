@@ -1,0 +1,75 @@
+import { describe, it, expect } from "vitest";
+import { handleRelay } from "../src/relay";
+import { GUILD, makeDeps, makeEnv } from "./helpers";
+
+const TOKEN = "relay-secret";
+const USER = "500000000000000001";
+
+async function relay(body: unknown, { token = TOKEN as string | null, fakes = makeDeps(), env = {} } = {}) {
+	const headers: Record<string, string> = { "Content-Type": "application/json" };
+	if (token !== null) headers.Authorization = `Bearer ${token}`;
+	const request = new Request("https://celestia.test/relay", {
+		method: "POST",
+		headers,
+		body: typeof body === "string" ? body : JSON.stringify(body),
+	});
+	const response = await handleRelay(request, makeEnv("", { RELAY_TOKEN: TOKEN, ...env }), fakes.deps);
+	return { response, body: (await response.json()) as Record<string, unknown>, ...fakes };
+}
+
+const valid = { guildId: GUILD, guildName: "Strinova", userId: USER, userName: "LuckyPear04", message: "Hi Celestia" };
+
+describe("POST /relay", () => {
+	it("returns Celestia's reply and records the turn", async () => {
+		const { response, body, generate, store } = await relay(valid);
+
+		expect(response.status).toBe(200);
+		expect(body).toEqual({ reply: "ara ara~" });
+		expect(generate).toHaveBeenCalledWith(
+			expect.objectContaining({ message: "Hi Celestia", userName: "LuckyPear04", where: 'the Discord server "Strinova"' }),
+		);
+		expect(await store.recentTurns(GUILD, USER)).toHaveLength(2);
+	});
+
+	it("passes the daily-limit text through instead of failing", async () => {
+		const { body, generate } = await relay(valid, { env: { DAILY_AI_LIMIT: "0" } });
+
+		expect(generate).not.toHaveBeenCalled();
+		expect(body.error).toBe("unavailable");
+		expect(body.text).toContain("out of energy");
+	});
+
+	it.each([
+		["no token", null],
+		["a wrong token", "nope"],
+	])("rejects %s", async (_label, token) => {
+		const { response, generate } = await relay(valid, { token });
+
+		expect(response.status).toBe(401);
+		expect(generate).not.toHaveBeenCalled();
+	});
+
+	it("refuses everything when RELAY_TOKEN is not configured", async () => {
+		const { response } = await relay(valid, { token: "", env: { RELAY_TOKEN: "" } });
+
+		expect(response.status).toBe(503);
+	});
+
+	it.each([
+		["a bad user ID", { ...valid, userId: "abc" }],
+		["an empty message", { ...valid, message: "  " }],
+		["a bad mode", { ...valid, mode: "evil" }],
+		["a bad guild ID", { ...valid, guildId: "x" }],
+	])("rejects %s", async (_label, body) => {
+		const { response, generate } = await relay(body);
+
+		expect(response.status).toBe(400);
+		expect(generate).not.toHaveBeenCalled();
+	});
+
+	it("treats a missing guild as a DM", async () => {
+		const { generate } = await relay({ ...valid, guildId: null, guildName: undefined });
+
+		expect(generate.mock.calls[0][0].where).toBe("a direct message");
+	});
+});

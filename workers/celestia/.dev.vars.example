@@ -8,5 +8,8 @@ DISCORD_BOT_TOKEN=
 DISCORD_GUILD_ID=
 # https://platform.deepseek.com/ > API keys.
 DEEPSEEK_API_KEY=
+# Shared with bots/celestia-gateway (its CELESTIA_RELAY_TOKEN). Any long random string,
+# e.g. the output of: openssl rand -hex 32
+RELAY_TOKEN=
 # Optional, one line: who is who in your server, for the persona. Kept out of the repo.
 CELESTIA_SERVER_CONTEXT=

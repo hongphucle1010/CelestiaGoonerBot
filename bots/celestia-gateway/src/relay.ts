@@ -1,0 +1,44 @@
+/** Asks the Celestia Worker (POST /relay) for a reply. The Worker holds the AI key and history. */
+
+const TIMEOUT_MS = 25_000;
+export const LAGGED = "Ara... my brain lagged. Try that again in a sec.";
+
+export interface RelayConfig {
+	url: string;
+	token: string;
+}
+
+export interface RelayPayload {
+	guildId: string | null;
+	guildName?: string;
+	userId: string;
+	userName: string;
+	message: string;
+}
+
+/** Returns the text to post: Celestia's reply, the Worker's in-character notice, or LAGGED. */
+export async function askCelestia(
+	config: RelayConfig,
+	payload: RelayPayload,
+	fetchFn: typeof fetch = fetch,
+): Promise<string> {
+	try {
+		const response = await fetchFn(config.url, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+			body: JSON.stringify(payload),
+			signal: AbortSignal.timeout(TIMEOUT_MS),
+		});
+		if (!response.ok) {
+			console.error(`Relay refused the request: HTTP ${response.status}`);
+			return LAGGED;
+		}
+		const body = (await response.json()) as { reply?: unknown; text?: unknown };
+		if (typeof body.reply === "string" && body.reply.trim()) return body.reply;
+		if (typeof body.text === "string" && body.text.trim()) return body.text;
+		return LAGGED;
+	} catch (error) {
+		console.error(`Relay call failed: ${(error as Error).message}`);
+		return LAGGED;
+	}
+}

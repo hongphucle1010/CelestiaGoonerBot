@@ -1,5 +1,5 @@
 import { COMMAND, MAX_PROMPT_LENGTH } from "./commands";
-import { generateReply, type ReplyMode, type ReplyRequest } from "./deepseek";
+import { describeWhere, generateReply, type ReplyMode, type ReplyRequest } from "./deepseek";
 import {
 	CallbackType,
 	CommandType,
@@ -42,7 +42,7 @@ export function productionDeps(env: CelestiaEnv, ctx: ExecutionContext): Deps {
 	};
 }
 
-const TEXT = {
+export const TEXT = {
 	lagged: "Ara... my brain lagged. Try that again in a sec.",
 	tired: "[dramatic anime sigh] Celestia is out of energy for today. Try again tomorrow, baka.",
 	notConfigured: "Celestia is not configured yet (missing DeepSeek key).",
@@ -91,19 +91,19 @@ export function utcDay(now: number): string {
 	return new Date(now).toISOString().slice(0, 10);
 }
 
-interface Conversation {
+export interface Conversation {
 	scopeId: string;
 	userId: string;
 	userName: string;
-	guildName?: string;
+	where: string;
 	message: string;
 	mode: ReplyMode;
 }
 
-type ConversationResult = { ok: true; reply: string } | { ok: false; text: string };
+export type ConversationResult = { ok: true; reply: string } | { ok: false; text: string };
 
-/** Daily cap, history in, DeepSeek, history out. Never throws. */
-async function converse(env: CelestiaEnv, deps: Deps, conversation: Conversation): Promise<ConversationResult> {
+/** Daily cap, history in, DeepSeek, history out. Never throws. Shared by commands and /relay. */
+export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conversation): Promise<ConversationResult> {
 	if (!env.DEEPSEEK_API_KEY) return { ok: false, text: TEXT.notConfigured };
 	try {
 		const limit = Number(env.DAILY_AI_LIMIT) || 0;
@@ -115,7 +115,7 @@ async function converse(env: CelestiaEnv, deps: Deps, conversation: Conversation
 				history,
 				message: conversation.message,
 				userName: conversation.userName,
-				guildName: conversation.guildName,
+				where: conversation.where,
 				mode: conversation.mode,
 			}),
 		);
@@ -154,6 +154,7 @@ function handleCommand(interaction: Interaction, env: CelestiaEnv, deps: Deps): 
 		scopeId: interaction.guild_id ?? "dm",
 		userId: caller.id,
 		userName: displayName(caller, interaction.member?.nick),
+		where: describeWhere(interaction.guild_id),
 	};
 	const channelId = interaction.channel_id;
 

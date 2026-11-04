@@ -19,7 +19,8 @@ export interface ReplyRequest {
 	history: readonly Turn[];
 	message: string;
 	userName: string;
-	guildName?: string;
+	/** Where the conversation happens, from describeWhere(). */
+	where: string;
 	mode: ReplyMode;
 	random?: () => number;
 	fetchFn?: typeof fetch;
@@ -63,10 +64,19 @@ function styleVariation(random: () => number): string[] {
 	];
 }
 
+/**
+ * Interactions carry the server's ID but not its name, so an unnamed server must not be
+ * described as a DM (Celestia used to answer "/celestia" with "a DM from…").
+ */
+export function describeWhere(guildId?: string | null, guildName?: string): string {
+	if (!guildId) return "a direct message";
+	return guildName ? `the Discord server "${guildName}"` : "a channel in the Discord server";
+}
+
 export function formatUserPrompt(
 	message: string,
 	userName: string,
-	guildName: string | undefined,
+	where: string,
 	mode: ReplyMode,
 	random: () => number = Math.random,
 ): string {
@@ -87,7 +97,7 @@ export function formatUserPrompt(
 		...modeLines,
 		"",
 		"Discord context:",
-		`Server: ${guildName ?? "Direct message"}`,
+		`Where: ${where}`,
 		`User: ${userName}`,
 		`Message: ${message}`,
 	].join("\n");
@@ -107,7 +117,7 @@ export async function generateReply(request: ReplyRequest): Promise<string> {
 				...request.history.map(({ role, content }) => ({ role, content })),
 				{
 					role: "user",
-					content: formatUserPrompt(request.message, request.userName, request.guildName, request.mode, random),
+					content: formatUserPrompt(request.message, request.userName, request.where, request.mode, random),
 				},
 			],
 			// deepseek-flash thinks by default: the reasoning would use up max_tokens (empty answer),
