@@ -1,0 +1,22 @@
+{
+	"name": "celestia",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"deploy": "wrangler deploy",
+		"dev": "wrangler dev",
+		"start": "wrangler dev",
+		"test": "vitest",
+		"cf-typegen": "wrangler types",
+		"db:migrate:local": "wrangler d1 migrations apply celestia --local",
+		"register-commands": "node --env-file=.dev.vars scripts/register-commands.ts"
+	},
+	"devDependencies": {
+		"@cloudflare/vitest-plugin": "1.5.1",
+		"typescript": "5.9.3",
+		"vite": "8.3.5",
+		"vitest": "5.0.5",
+		"wrangler": "4.157.0"
+	}
+}

@@ -1,0 +1,249 @@
+import { COMMAND, MAX_PROMPT_LENGTH } from "./commands";
+import { generateReply, type ReplyMode, type ReplyRequest } from "./deepseek";
+import {
+	CallbackType,
+	CommandType,
+	DiscordRest,
+	displayName,
+	EPHEMERAL,
+	InteractionType,
+	NO_MENTIONS,
+	truncate,
+	type Interaction,
+} from "./discord";
+import type { CelestiaEnv } from "./env";
+import { systemPrompt } from "./persona";
+import { D1Store, type Store } from "./store";
+import { verifyDiscordSignature } from "./verify";
+
+/** Things the handler needs from the outside world; replaced by fakes in tests. */
+export interface Deps {
+	store: Store;
+	discord: DiscordRest;
+	generate: (request: Omit<ReplyRequest, "apiKey" | "model" | "system">) => Promise<string>;
+	now: () => number;
+	/** Runs work after the response is sent (ctx.waitUntil in production). */
+	defer: (work: Promise<unknown>) => void;
+}
+
+export function productionDeps(env: CelestiaEnv, ctx: ExecutionContext): Deps {
+	return {
+		store: new D1Store(env.DB),
+		discord: new DiscordRest(env.DISCORD_APPLICATION_ID, env.DISCORD_BOT_TOKEN, fetch),
+		generate: (request) =>
+			generateReply({
+				...request,
+				apiKey: env.DEEPSEEK_API_KEY,
+				model: env.DEEPSEEK_MODEL,
+				system: systemPrompt(env.CELESTIA_SERVER_CONTEXT),
+			}),
+		now: Date.now,
+		defer: (work) => ctx.waitUntil(work),
+	};
+}
+
+const TEXT = {
+	lagged: "Ara... my brain lagged. Try that again in a sec.",
+	tired: "[dramatic anime sigh] Celestia is out of energy for today. Try again tomorrow, baka.",
+	notConfigured: "Celestia is not configured yet (missing DeepSeek key).",
+	empty: "You need to give me something to work with, baka.",
+	unreadable: "Ehhh? I can't read that message (no text in it).",
+	badReplyTo: "That `reply_to` value is invalid. Use a link or ID of a message in this channel.",
+	noChannel: "I can't post here.",
+	unknown: "Nani? I don't know that command.",
+	help: [
+		"**Celestia commands**",
+		"`/celestia message` — ask me something; I answer here.",
+		"`/celestiacall message [reply_to]` — I say your line in my style, as my own message.",
+		"Right-click a message › **Apps › Ask Celestia** — I reply to that message.",
+		"`/ping` — check that I'm awake.",
+	].join("\n"),
+};
+
+function json(body: unknown, status = 200): Response {
+	return Response.json(body, { status });
+}
+
+function message(content: string, ephemeral = false): Response {
+	return json({
+		type: CallbackType.MESSAGE,
+		data: { content, allowed_mentions: NO_MENTIONS, ...(ephemeral ? { flags: EPHEMERAL } : {}) },
+	});
+}
+
+function deferred(ephemeral: boolean): Response {
+	return json({ type: CallbackType.DEFERRED_MESSAGE, ...(ephemeral ? { data: { flags: EPHEMERAL } } : {}) });
+}
+
+function stringOption(interaction: Interaction, name: string): string | undefined {
+	const value = interaction.data?.options?.find((option) => option.name === name)?.value;
+	return typeof value === "string" ? value.trim() : undefined;
+}
+
+/** Accepts a message ID or a discord.com message link; the message must be in `channelId`. */
+export function parseReplyTarget(input: string, channelId: string): string | null {
+	if (/^\d{17,20}$/.test(input)) return input;
+	const link = /^https:\/\/(?:(?:canary|ptb)\.)?discord(?:app)?\.com\/channels\/(?:\d+|@me)\/(\d+)\/(\d{17,20})$/.exec(input);
+	return link && link[1] === channelId ? link[2] : null;
+}
+
+export function utcDay(now: number): string {
+	return new Date(now).toISOString().slice(0, 10);
+}
+
+interface Conversation {
+	scopeId: string;
+	userId: string;
+	userName: string;
+	guildName?: string;
+	message: string;
+	mode: ReplyMode;
+}
+
+type ConversationResult = { ok: true; reply: string } | { ok: false; text: string };
+
+/** Daily cap, history in, DeepSeek, history out. Never throws. */
+async function converse(env: CelestiaEnv, deps: Deps, conversation: Conversation): Promise<ConversationResult> {
+	if (!env.DEEPSEEK_API_KEY) return { ok: false, text: TEXT.notConfigured };
+	try {
+		const limit = Number(env.DAILY_AI_LIMIT) || 0;
+		if (!(await deps.store.takeDailyCall(utcDay(deps.now()), limit))) return { ok: false, text: TEXT.tired };
+
+		const history = await deps.store.recentTurns(conversation.scopeId, conversation.userId);
+		const reply = truncate(
+			await deps.generate({
+				history,
+				message: conversation.message,
+				userName: conversation.userName,
+				guildName: conversation.guildName,
+				mode: conversation.mode,
+			}),
+		);
+		await deps.store.appendTurns(
+			conversation.scopeId,
+			conversation.userId,
+			[
+				{ role: "user", content: conversation.message },
+				{ role: "assistant", content: reply },
+			],
+			deps.now(),
+		);
+		return { ok: true, reply };
+	} catch (error) {
+		console.error("Celestia conversation failed:", (error as Error).message);
+		return { ok: false, text: TEXT.lagged };
+	}
+}
+
+/** Runs after the deferred response: the visible answer, or an error in the caller's ephemeral reply. */
+async function finish(deps: Deps, token: string, work: () => Promise<void>): Promise<void> {
+	try {
+		await work();
+	} catch (error) {
+		console.error("Celestia follow-up failed:", (error as Error).message);
+		await deps.discord.editOriginal(token, TEXT.lagged).catch(() => undefined);
+	}
+}
+
+function handleCommand(interaction: Interaction, env: CelestiaEnv, deps: Deps): Response {
+	const data = interaction.data;
+	const caller = interaction.member?.user ?? interaction.user;
+	if (!data || !caller) return message(TEXT.unknown, true);
+
+	const base = {
+		scopeId: interaction.guild_id ?? "dm",
+		userId: caller.id,
+		userName: displayName(caller, interaction.member?.nick),
+	};
+	const channelId = interaction.channel_id;
+
+	switch (data.name) {
+		case COMMAND.ping:
+			return message("Pong! [sips tea]");
+
+		case COMMAND.help:
+			return message(TEXT.help, true);
+
+		case COMMAND.ask: {
+			const text = stringOption(interaction, "message")?.slice(0, MAX_PROMPT_LENGTH);
+			if (!text) return message(TEXT.empty, true);
+			// Public deferred reply: everyone sees the question and the answer.
+			deps.defer(
+				finish(deps, interaction.token, async () => {
+					const result = await converse(env, deps, { ...base, message: text, mode: "normal" });
+					const question = `> **${base.userName}:** ${text.replace(/\n/g, "\n> ")}`;
+					await deps.discord.editOriginal(interaction.token, `${question}\n${result.ok ? result.reply : result.text}`);
+				}),
+			);
+			return deferred(false);
+		}
+
+		case COMMAND.call: {
+			const text = stringOption(interaction, "message")?.slice(0, MAX_PROMPT_LENGTH);
+			if (!text) return message(TEXT.empty, true);
+			if (!channelId) return message(TEXT.noChannel, true);
+			const replyInput = stringOption(interaction, "reply_to");
+			const replyTo = replyInput ? parseReplyTarget(replyInput, channelId) : undefined;
+			if (replyTo === null) return message(TEXT.badReplyTo, true);
+			// Ephemeral "thinking…" for the caller; the line itself is posted as Celestia's own message.
+			deps.defer(
+				finish(deps, interaction.token, async () => {
+					const result = await converse(env, deps, { ...base, message: text, mode: "styleRewrite" });
+					if (!result.ok) return deps.discord.editOriginal(interaction.token, result.text);
+					await deps.discord.createMessage(channelId, result.reply, replyTo);
+					await deps.discord.deleteOriginal(interaction.token);
+				}),
+			);
+			return deferred(true);
+		}
+
+		case COMMAND.askAboutMessage: {
+			if (data.type !== CommandType.MESSAGE || !data.target_id) return message(TEXT.unknown, true);
+			const target = data.resolved?.messages?.[data.target_id];
+			const text = target?.content.trim().slice(0, MAX_PROMPT_LENGTH);
+			if (!target || !text) return message(TEXT.unreadable, true);
+			deps.defer(
+				finish(deps, interaction.token, async () => {
+					const result = await converse(env, deps, {
+						...base,
+						userName: displayName(target.author),
+						message: text,
+						mode: "normal",
+					});
+					if (!result.ok) return deps.discord.editOriginal(interaction.token, result.text);
+					await deps.discord.createMessage(target.channel_id, result.reply, target.id);
+					await deps.discord.deleteOriginal(interaction.token);
+				}),
+			);
+			return deferred(true);
+		}
+
+		default:
+			return message(TEXT.unknown, true);
+	}
+}
+
+/** POST /interactions: verify Discord's signature, then answer within Discord's 3-second window. */
+export async function handleInteraction(request: Request, env: CelestiaEnv, deps: Deps): Promise<Response> {
+	if (!env.DISCORD_PUBLIC_KEY) return json({ error: "not_configured" }, 503);
+
+	const body = await request.text();
+	const valid = await verifyDiscordSignature(
+		env.DISCORD_PUBLIC_KEY,
+		request.headers.get("X-Signature-Ed25519"),
+		request.headers.get("X-Signature-Timestamp"),
+		body,
+	);
+	if (!valid) return json({ error: "invalid_signature" }, 401);
+
+	let interaction: Interaction;
+	try {
+		interaction = JSON.parse(body) as Interaction;
+	} catch {
+		return json({ error: "invalid_json" }, 400);
+	}
+
+	if (interaction.type === InteractionType.PING) return json({ type: CallbackType.PONG });
+	if (interaction.type === InteractionType.APPLICATION_COMMAND) return handleCommand(interaction, env, deps);
+	return json({ error: "unsupported_interaction" }, 400);
+}

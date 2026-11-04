@@ -1,0 +1,12 @@
+# Copy to .dev.vars (gitignored) and fill in. Never commit real values.
+# Discord Developer Portal > your application > General Information.
+DISCORD_APPLICATION_ID=
+DISCORD_PUBLIC_KEY=
+# Discord Developer Portal > your application > Bot. Same bot as workers/entertainment-bot.
+DISCORD_BOT_TOKEN=
+# Optional: register commands on one server only (they update instantly there).
+DISCORD_GUILD_ID=
+# https://platform.deepseek.com/ > API keys.
+DEEPSEEK_API_KEY=
+# Optional, one line: who is who in your server, for the persona. Kept out of the repo.
+CELESTIA_SERVER_CONTEXT=

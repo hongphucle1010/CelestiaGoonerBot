@@ -1,0 +1,67 @@
+import { describe, it, expect, vi } from "vitest";
+import { formatUserPrompt, generateReply, type ReplyRequest } from "../src/deepseek";
+
+function deepseekReturning(status: number, body: unknown) {
+	return vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }));
+}
+
+function request(overrides: Partial<ReplyRequest> = {}): ReplyRequest {
+	return {
+		apiKey: "key",
+		model: "deepseek-flash",
+		system: "You are Celestia.",
+		history: [{ role: "user", content: "earlier" }],
+		message: "hi",
+		userName: "LuckyPear04",
+		guildName: "Strinova",
+		mode: "normal",
+		random: () => 0,
+		fetchFn: deepseekReturning(200, { choices: [{ message: { content: "  ara ara  " } }] }),
+		...overrides,
+	};
+}
+
+describe("generateReply", () => {
+	it("sends system prompt, history, then the formatted message", async () => {
+		const req = request();
+
+		expect(await generateReply(req)).toBe("ara ara");
+
+		const [url, init] = (req.fetchFn as ReturnType<typeof deepseekReturning>).mock.calls[0];
+		expect(url).toBe("https://api.deepseek.com/chat/completions");
+		expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer key");
+		const body = JSON.parse(init?.body as string);
+		expect(body.model).toBe("deepseek-flash");
+		expect(body.max_tokens).toBe(80);
+		expect(body.temperature).toBe(1.1);
+		expect(body.messages.map((m: { role: string }) => m.role)).toEqual(["system", "user", "user"]);
+		expect(body.messages[2].content).toContain("Message: hi");
+	});
+
+	it("uses a hotter temperature for style rewrites", async () => {
+		const req = request({ mode: "styleRewrite" });
+		await generateReply(req);
+
+		const body = JSON.parse((req.fetchFn as ReturnType<typeof deepseekReturning>).mock.calls[0][1]?.body as string);
+		expect(body.temperature).toBe(1.35);
+	});
+
+	it.each([
+		["an HTTP error", deepseekReturning(500, {})],
+		["an empty answer", deepseekReturning(200, { choices: [{ message: { content: " " } }] })],
+		["a malformed answer", deepseekReturning(200, {})],
+	])("throws on %s", async (_label, fetchFn) => {
+		await expect(generateReply(request({ fetchFn }))).rejects.toThrow();
+	});
+});
+
+describe("formatUserPrompt", () => {
+	it("adds rewrite instructions only in styleRewrite mode", () => {
+		expect(formatUserPrompt("x", "u", "g", "normal")).not.toContain("Restate");
+		expect(formatUserPrompt("x", "u", "g", "styleRewrite", () => 0)).toContain("Tone target: smug tease.");
+	});
+
+	it("says Direct message outside a server", () => {
+		expect(formatUserPrompt("x", "u", undefined, "normal")).toContain("Server: Direct message");
+	});
+});

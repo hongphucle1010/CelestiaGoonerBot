@@ -1,0 +1,24 @@
+{
+	"name": "celestia",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-03",
+	"observability": {
+		"enabled": true,
+	},
+	"vars": {
+		// Model names change: check https://api-docs.deepseek.com/ before relying on one.
+		"DEEPSEEK_MODEL": "deepseek-flash",
+		// Hard cap on DeepSeek calls per UTC day, to keep the cost bounded.
+		"DAILY_AI_LIMIT": "200",
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "celestia",
+			// Local development ignores this. Before deploying, run `npx wrangler d1 create celestia`
+			// and put the returned id here.
+			"database_id": "00000000-0000-0000-0000-000000000000",
+			"migrations_dir": "migrations",
+		},
+	],
+}

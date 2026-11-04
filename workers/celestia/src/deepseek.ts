@@ -1,0 +1,125 @@
+/** DeepSeek chat completions (OpenAI-compatible), https://api-docs.deepseek.com/. */
+
+const ENDPOINT = "https://api.deepseek.com/chat/completions";
+const TIMEOUT_MS = 20_000; // well inside the Worker's 30 s waitUntil window
+const MAX_TOKENS = 80;
+
+/** normal: answer the caller. styleRewrite: say the caller's line in Celestia's voice. */
+export type ReplyMode = "normal" | "styleRewrite";
+
+export interface Turn {
+	role: "user" | "assistant";
+	content: string;
+}
+
+export interface ReplyRequest {
+	apiKey: string;
+	model: string;
+	system: string;
+	history: readonly Turn[];
+	message: string;
+	userName: string;
+	guildName?: string;
+	mode: ReplyMode;
+	random?: () => number;
+	fetchFn?: typeof fetch;
+}
+
+function pick<T>(items: readonly T[], random: () => number): T {
+	return items[Math.min(items.length - 1, Math.floor(random() * items.length))];
+}
+
+function styleVariation(random: () => number): string[] {
+	return [
+		pick(
+			[
+				"Tone target: smug tease.",
+				"Tone target: deadpan meme energy.",
+				"Tone target: chaotic gremlin but still elegant.",
+				"Tone target: sleepy sarcasm.",
+				"Tone target: dramatic anime reaction.",
+				"Tone target: playful bully-friend energy.",
+			],
+			random,
+		),
+		pick(
+			[
+				"Structure: one punchy sentence.",
+				"Structure: two short sentences with a strong closer.",
+				"Structure: short setup then a meme-ish twist.",
+				"Structure: question first, then verdict.",
+			],
+			random,
+		),
+		pick(
+			[
+				"Flavor: use no reaction tags.",
+				"Flavor: optionally use one square-bracket reaction tag.",
+				"Flavor: optionally include one short slang fragment like 'ngl' or 'bro...'.",
+				"Flavor: keep it clean and minimal, no filler.",
+			],
+			random,
+		),
+	];
+}
+
+export function formatUserPrompt(
+	message: string,
+	userName: string,
+	guildName: string | undefined,
+	mode: ReplyMode,
+	random: () => number = Math.random,
+): string {
+	const modeLines =
+		mode === "styleRewrite"
+			? [
+					"Restate the caller's idea in your own style while preserving the core meaning.",
+					"Do not narrate about the caller (no 'you said', no 'spreading rumors', no meta commentary).",
+					"Do not quote the input verbatim unless it still sounds natural in-character.",
+					"Avoid repeating your common opening patterns; vary cadence and word choice.",
+					...styleVariation(random),
+				]
+			: [];
+	return [
+		"Stay fully in character and reply with one short Discord-style message.",
+		"Do not explain your reasoning.",
+		"Keep the response under 2 sentences.",
+		...modeLines,
+		"",
+		"Discord context:",
+		`Server: ${guildName ?? "Direct message"}`,
+		`User: ${userName}`,
+		`Message: ${message}`,
+	].join("\n");
+}
+
+/** Returns Celestia's reply text. Throws on HTTP errors, timeouts and empty answers. */
+export async function generateReply(request: ReplyRequest): Promise<string> {
+	const random = request.random ?? Math.random;
+	const fetchFn = request.fetchFn ?? fetch;
+	const response = await fetchFn(ENDPOINT, {
+		method: "POST",
+		headers: { Authorization: `Bearer ${request.apiKey}`, "Content-Type": "application/json" },
+		body: JSON.stringify({
+			model: request.model,
+			messages: [
+				{ role: "system", content: request.system },
+				...request.history.map(({ role, content }) => ({ role, content })),
+				{
+					role: "user",
+					content: formatUserPrompt(request.message, request.userName, request.guildName, request.mode, random),
+				},
+			],
+			temperature: request.mode === "styleRewrite" ? 1.35 : 1.1,
+			max_tokens: MAX_TOKENS,
+			stream: false,
+		}),
+		signal: AbortSignal.timeout(TIMEOUT_MS),
+	});
+	if (!response.ok) throw new Error(`DeepSeek request failed: HTTP ${response.status}`);
+
+	const data = (await response.json()) as { choices?: { message?: { content?: unknown } }[] };
+	const reply = data.choices?.[0]?.message?.content;
+	if (typeof reply !== "string" || reply.trim() === "") throw new Error("DeepSeek returned an empty reply");
+	return reply.trim();
+}
