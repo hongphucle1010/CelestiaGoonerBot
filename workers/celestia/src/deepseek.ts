@@ -110,6 +110,9 @@ export async function generateReply(request: ReplyRequest): Promise<string> {
 					content: formatUserPrompt(request.message, request.userName, request.guildName, request.mode, random),
 				},
 			],
+			// deepseek-flash thinks by default: the reasoning would use up max_tokens (empty answer),
+			// cost output tokens and ignore temperature. Short banter needs no reasoning.
+			thinking: { type: "disabled" },
 			temperature: request.mode === "styleRewrite" ? 1.35 : 1.1,
 			max_tokens: MAX_TOKENS,
 			stream: false,

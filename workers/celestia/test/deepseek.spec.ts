@@ -34,6 +34,8 @@ describe("generateReply", () => {
 		expect(body.model).toBe("deepseek-flash");
 		expect(body.max_tokens).toBe(80);
 		expect(body.temperature).toBe(1.1);
+		// Thinking mode would spend max_tokens on reasoning and return an empty answer.
+		expect(body.thinking).toEqual({ type: "disabled" });
 		expect(body.messages.map((m: { role: string }) => m.role)).toEqual(["system", "user", "user"]);
 		expect(body.messages[2].content).toContain("Message: hi");
 	});

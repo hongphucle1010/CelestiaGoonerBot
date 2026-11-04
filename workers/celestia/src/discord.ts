@@ -97,7 +97,10 @@ export class DiscordRest {
 		const headers: Record<string, string> = { "User-Agent": USER_AGENT };
 		if (body !== undefined) headers["Content-Type"] = "application/json";
 		if (asBot) headers.Authorization = `Bot ${this.botToken}`;
-		const response = await this.fetchFn(`${DISCORD_API}${path}`, {
+		// Call through a local: `this.fetchFn(...)` would pass this object as `this`, and the
+		// Workers runtime rejects that with "Illegal invocation".
+		const fetchFn = this.fetchFn;
+		const response = await fetchFn(`${DISCORD_API}${path}`, {
 			method,
 			headers,
 			body: body === undefined ? undefined : JSON.stringify(body),
