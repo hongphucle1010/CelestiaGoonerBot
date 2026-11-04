@@ -33,6 +33,8 @@ export interface ReplyRequest {
 	replyTo?: ReplyTarget;
 	/** Live context (lore, roles, presence) from buildContext(), sent as a second system message. */
 	context?: string | null;
+	/** Which custom emotes she may use, from emojiInstructions(). */
+	emotes?: string | null;
 	random?: () => number;
 	fetchFn?: typeof fetch;
 }
@@ -134,6 +136,7 @@ export async function generateReply(request: ReplyRequest): Promise<string> {
 			messages: [
 				{ role: "system", content: request.system },
 				...(request.context ? [{ role: "system", content: request.context }] : []),
+				...(request.emotes ? [{ role: "system", content: request.emotes }] : []),
 				...request.history.map(({ role, content }) => ({ role, content })),
 				{
 					role: "user",

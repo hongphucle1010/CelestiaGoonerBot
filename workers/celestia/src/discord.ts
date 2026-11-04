@@ -113,6 +113,17 @@ export class DiscordRest {
 		return `/webhooks/${encodeURIComponent(this.applicationId)}/${encodeURIComponent(interactionToken)}/messages/@original`;
 	}
 
+	/** The app's own emojis (Developer Portal > Emojis, or uploaded through the API). */
+	async applicationEmojis(): Promise<Map<string, { id: string; animated: boolean }>> {
+		const fetchFn = this.fetchFn; // see call(): never call fetch as a method
+		const response = await fetchFn(`${DISCORD_API}/applications/${encodeURIComponent(this.applicationId)}/emojis`, {
+			headers: { Authorization: `Bot ${this.botToken}`, "User-Agent": USER_AGENT },
+		});
+		if (!response.ok) throw new Error(`Discord GET emojis failed: HTTP ${response.status}`);
+		const body = (await response.json()) as { items?: { id: string; name: string; animated?: boolean }[] };
+		return new Map((body.items ?? []).map((e) => [e.name, { id: e.id, animated: Boolean(e.animated) }]));
+	}
+
 	private async call(method: string, path: string, body?: unknown, asBot = false): Promise<void> {
 		const headers: Record<string, string> = { "User-Agent": USER_AGENT };
 		if (body !== undefined) headers["Content-Type"] = "application/json";

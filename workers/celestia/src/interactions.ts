@@ -13,6 +13,7 @@ import {
 } from "./discord";
 import { buildContext, uniquePeople, type OnlineMember, type Person } from "./context";
 import type { CelestiaEnv } from "./env";
+import { cachedCatalog, emojiInstructions, renderEmojis, type EmojiCatalog } from "./emoji";
 import { D1LoreStore, type LoreStore } from "./lore";
 import { handleLore } from "./loreCommand";
 import { SYSTEM_PROMPT } from "./persona";
@@ -26,15 +27,23 @@ export interface Deps {
 	discord: DiscordRest;
 	generate: (request: Omit<ReplyRequest, "apiKey" | "model" | "system">) => Promise<string>;
 	now: () => number;
+	/** Celestia's custom emotes; empty when none or when Discord cannot be reached. */
+	emojis: () => Promise<EmojiCatalog>;
 	/** Runs work after the response is sent (ctx.waitUntil in production). */
 	defer: (work: Promise<unknown>) => void;
 }
 
+/** One cached emoji loader per Worker isolate, created on first use. */
+let emojiLoader: (() => Promise<EmojiCatalog>) | null = null;
+
 export function productionDeps(env: CelestiaEnv, ctx: ExecutionContext): Deps {
+	const discord = new DiscordRest(env.DISCORD_APPLICATION_ID, env.DISCORD_BOT_TOKEN, fetch);
+	emojiLoader ??= cachedCatalog(() => discord.applicationEmojis());
 	return {
 		store: new D1Store(env.DB),
 		lore: new D1LoreStore(env.DB),
-		discord: new DiscordRest(env.DISCORD_APPLICATION_ID, env.DISCORD_BOT_TOKEN, fetch),
+		discord,
+		emojis: emojiLoader,
 		generate: (request) =>
 			generateReply({
 				...request,
@@ -152,11 +161,13 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 		const limit = Number(env.DAILY_AI_LIMIT) || 0;
 		if (!(await deps.store.takeDailyCall(utcDay(deps.now()), limit))) return { ok: false, text: TEXT.tired };
 
-		const [history, context] = await Promise.all([
+		const [history, context, emojis] = await Promise.all([
 			deps.store.recentTurns(conversation.scopeId, conversation.userId),
 			liveContext(deps, conversation),
+			deps.emojis(),
 		]);
-		const reply = truncate(
+		// History keeps the short ":name:" form; the posted reply gets real emoji markup.
+		const raw = truncate(
 			await deps.generate({
 				history,
 				message: conversation.message,
@@ -165,14 +176,16 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 				mode: conversation.mode,
 				replyTo: conversation.replyTo,
 				context,
+				emotes: emojiInstructions(emojis),
 			}),
 		);
+		const reply = truncate(renderEmojis(raw, emojis));
 		await deps.store.appendTurns(
 			conversation.scopeId,
 			conversation.userId,
 			[
 				{ role: "user", content: conversation.message },
-				{ role: "assistant", content: reply },
+				{ role: "assistant", content: raw },
 			],
 			deps.now(),
 		);

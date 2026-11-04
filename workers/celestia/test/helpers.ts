@@ -124,6 +124,7 @@ export function makeDeps(reply: string | Error = "ara ara~") {
 		discord: discord as unknown as DiscordRest,
 		generate,
 		now: () => Date.UTC(2026, 10, 4, 10),
+		emojis: async () => new Map(),
 		defer: (work) => deferred.push(work),
 	};
 	return { deps, discord, generate, store, lore, settle: () => Promise.all(deferred) };

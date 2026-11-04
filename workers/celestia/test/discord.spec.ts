@@ -52,6 +52,21 @@ describe("DiscordRest", () => {
 		await expect(new DiscordRest("1", "t", strictFetch([], 403)).editOriginal("tok", "x")).rejects.toThrow("HTTP 403");
 	});
 
+	it("lists the application's emojis by name, with the bot token", async () => {
+		const calls: Call[] = [];
+		const fetchFn = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+			if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+			calls.push({ url: String(input), init: init ?? {} });
+			return Promise.resolve(Response.json({ items: [{ id: "9", name: "celestia_cry", animated: false }] }));
+		} as typeof fetch;
+
+		const emojis = await new DiscordRest("100000000000000001", "bot-secret", fetchFn).applicationEmojis();
+
+		expect(calls[0].url).toBe("https://discord.com/api/v10/applications/100000000000000001/emojis");
+		expect((calls[0].init.headers as Record<string, string>).Authorization).toBe("Bot bot-secret");
+		expect(emojis.get("celestia_cry")).toEqual({ id: "9", animated: false });
+	});
+
 	it("works with the runtime's real fetch reference", () => {
 		// Constructing with the global fetch must not bind it to the instance.
 		expect(() => new DiscordRest("1", "t", fetch)).not.toThrow();
