@@ -18,7 +18,7 @@ const MAX_NAME_LENGTH = 100;
 const MAX_CONTEXT_LENGTH = 1000;
 const encoder = new TextEncoder();
 
-export interface RelayRequest {
+interface RelayRequest {
 	guildId?: string | null;
 	guildName?: string;
 	userId: string;
@@ -78,7 +78,7 @@ function parseOnline(value: unknown): OnlineMember[] | undefined {
 }
 
 /** Either Celestia's reply, or an in-character text to post instead (limit reached, lag). */
-export type RelayResponse = { reply: string } | { error: "unavailable"; text: string };
+type RelayResponse = { reply: string } | { error: "unavailable"; text: string };
 
 function json(body: unknown, status = 200): Response {
 	return Response.json(body, { status });

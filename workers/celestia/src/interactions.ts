@@ -15,7 +15,7 @@ import { buildContext, uniquePeople, type OnlineMember, type Person } from "./co
 import type { CelestiaEnv } from "./env";
 import { D1LoreStore, type LoreStore } from "./lore";
 import { handleLore } from "./loreCommand";
-import { systemPrompt } from "./persona";
+import { SYSTEM_PROMPT } from "./persona";
 import { D1Store, type Store } from "./store";
 import { verifyDiscordSignature } from "./verify";
 
@@ -40,7 +40,7 @@ export function productionDeps(env: CelestiaEnv, ctx: ExecutionContext): Deps {
 				...request,
 				apiKey: env.DEEPSEEK_API_KEY,
 				model: env.DEEPSEEK_MODEL,
-				system: systemPrompt(env.CELESTIA_SERVER_CONTEXT),
+				system: SYSTEM_PROMPT,
 			}),
 		now: Date.now,
 		defer: (work) => ctx.waitUntil(work),
@@ -94,7 +94,7 @@ export function parseReplyTarget(input: string, channelId: string): string | nul
 	return link && link[1] === channelId ? link[2] : null;
 }
 
-export function utcDay(now: number): string {
+function utcDay(now: number): string {
 	return new Date(now).toISOString().slice(0, 10);
 }
 
@@ -143,7 +143,7 @@ async function liveContext(deps: Deps, conversation: Conversation): Promise<stri
 	}
 }
 
-export type ConversationResult = { ok: true; reply: string } | { ok: false; text: string };
+type ConversationResult = { ok: true; reply: string } | { ok: false; text: string };
 
 /** Daily cap, history in, DeepSeek, history out. Never throws. Shared by commands and /relay. */
 export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conversation): Promise<ConversationResult> {

@@ -1,6 +1,8 @@
 # 0003. Entertainment bot: send first through REST, read later through the Gateway
 
-Status: proposed (2026-11-04), waiting for the user's confirmation
+Status: the sending half is in use (`workers/entertainment-bot/`). The reading half was
+replaced on 2026-11-05 by Celestia's Gateway relay (ADR 0005); `bots/entertainment/` was
+never kept.
 
 ## Context
 

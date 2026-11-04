@@ -3,7 +3,7 @@
 const DISCORD_API = "https://discord.com/api/v10";
 const USER_AGENT = "DiscordBot (https://github.com/hongphucle1010/LuckyPear04_SuperApp, 0.1.0)";
 
-export const MAX_CONTENT_LENGTH = 2000;
+const MAX_CONTENT_LENGTH = 2000;
 export const EPHEMERAL = 1 << 6;
 
 export const InteractionType = { PING: 1, APPLICATION_COMMAND: 2 } as const;

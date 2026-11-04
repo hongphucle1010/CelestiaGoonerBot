@@ -1,6 +1,5 @@
 /** Lore storage: per-member notes and server-wide notes, kept in D1 (migration 0002). */
 
-export const MAX_NOTE_LENGTH = 300;
 export const MAX_SERVER_NOTES = 20;
 /** At most this many people's notes go into one prompt. */
 export const MAX_PEOPLE = 10;

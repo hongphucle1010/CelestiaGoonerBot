@@ -7,8 +7,8 @@
  * Pure functions: no Discord types, so they are easy to test.
  */
 
-export const SUMMON_NAME = "celestia";
-export const PENDING_TIMEOUT_MS = 60_000;
+const SUMMON_NAME = "celestia";
+const PENDING_TIMEOUT_MS = 60_000;
 
 export interface Invocation {
 	/** What to send to Celestia; null when she was only summoned. */
@@ -34,7 +34,7 @@ function levenshtein(a: string, b: string): number {
 	return previous[b.length];
 }
 
-export function isRecognizedName(name: string): boolean {
+function isRecognizedName(name: string): boolean {
 	const lower = name.toLowerCase();
 	return lower === SUMMON_NAME || (lower.startsWith("cel") && levenshtein(lower, SUMMON_NAME) <= 2);
 }

@@ -5,8 +5,8 @@
  */
 
 export const MAX_ONLINE = 20;
-export const MAX_ROLES = 5;
-export const MAX_MENTIONED = 5;
+const MAX_ROLES = 5;
+const MAX_MENTIONED = 5;
 
 export type Status = "online" | "idle" | "dnd" | "offline" | "invisible";
 
