@@ -34,6 +34,12 @@ this environment, so the monthly free grant and the exact idle rule are unverifi
   0.5 GiB about 5.3 USD, so about 7.9 USD before any free grant. This is an estimate from
   the meter prices, not a quote. Check it on the first invoice; fallback: Fly.io at about
   2.19 USD/month.
+- Deployed 2026-11-05 in eastasia: the subscription is Azure for Students (tenant
+  hcmut.edu.vn), whose policy allows only eastasia, koreacentral, malaysiawest, japanwest
+  and japaneast. Eastasia idle rates are 0.000003 USD per vCPU-second and per GiB-second
+  (about 5.9 USD/month for this replica before the free grant). The image comes from
+  GitHub Container Registry (public package, built by GitHub Actions) instead of Azure
+  Container Registry, whose Basic tier is about 5 USD/month on its own.
 - The trigger-word interjections of the old bot are not ported (cost, noise). Slash
   commands stay.
 
