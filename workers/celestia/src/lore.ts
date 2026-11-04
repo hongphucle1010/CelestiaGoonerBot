@@ -9,6 +9,8 @@ export interface MemberNote {
 	userId: string;
 	displayName: string;
 	note: string;
+	/** True when the person wrote it about themselves (/lore me), not someone else (/lore set). */
+	selfWritten: boolean;
 }
 
 export interface ServerNote {
@@ -39,12 +41,14 @@ export class D1LoreStore implements LoreStore {
 		if (ids.length === 0) return [];
 		const { results } = await this.db
 			.prepare(
-				`SELECT user_id AS userId, display_name AS displayName, note FROM lore_member
+				`SELECT user_id AS userId, display_name AS displayName, note, updated_by = user_id AS selfWritten
+				FROM lore_member
 				WHERE guild_id = ? AND user_id IN (${ids.map(() => "?").join(", ")})`,
 			)
 			.bind(guildId, ...ids)
-			.all<MemberNote>();
-		return results;
+			.all<Omit<MemberNote, "selfWritten"> & { selfWritten: number }>();
+		// SQLite returns the comparison as 0/1.
+		return results.map((row) => ({ ...row, selfWritten: row.selfWritten === 1 }));
 	}
 
 	async setMemberNote(guildId: string, userId: string, displayName: string, note: string, by: string, now: number) {

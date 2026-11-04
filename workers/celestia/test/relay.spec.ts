@@ -104,7 +104,7 @@ describe("POST /relay", () => {
 
 		const context = generate.mock.calls[0][0].context ?? "";
 		expect(context).toContain("LuckyPear04 (talking to you; roles: Admin; online, playing Strinova)");
-		expect(context).toContain("DaeKo (mentioned; idle): wants a girlfriend");
+		expect(context).toContain("DaeKo (mentioned; idle) — written by someone else: wants a girlfriend");
 		expect(context).toContain("Online now: Lemon (dnd, playing Strinova)");
 		expect(context).not.toContain("Ghost");
 		expect(context).not.toContain("bad");

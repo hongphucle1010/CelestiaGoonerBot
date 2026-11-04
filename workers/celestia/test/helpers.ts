@@ -70,14 +70,16 @@ export class MemoryStore implements Store {
 }
 
 export class MemoryLore implements LoreStore {
-	members = new Map<string, MemberNote & { updatedBy: string }>();
+	members = new Map<string, Omit<MemberNote, "selfWritten"> & { updatedBy: string }>();
 	server: (ServerNote & { guildId: string })[] = [];
 	private nextId = 1;
 
 	async memberNotes(guildId: string, userIds: readonly string[]): Promise<MemberNote[]> {
 		return userIds.flatMap((id) => {
 			const note = this.members.get(`${guildId}:${id}`);
-			return note ? [{ userId: note.userId, displayName: note.displayName, note: note.note }] : [];
+			return note
+				? [{ userId: note.userId, displayName: note.displayName, note: note.note, selfWritten: note.updatedBy === note.userId }]
+				: [];
 		});
 	}
 	async setMemberNote(guildId: string, userId: string, displayName: string, note: string, by: string): Promise<void> {
