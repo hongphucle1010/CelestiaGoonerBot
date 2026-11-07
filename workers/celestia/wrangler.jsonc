@@ -10,6 +10,11 @@
 		"DEEPSEEK_MODEL": "deepseek-flash",
 		// Hard cap on DeepSeek calls per UTC day, to keep the cost bounded.
 		"DAILY_AI_LIMIT": "200",
+		// Game facts and questions that need thought go to a stronger model (src/router.ts).
+		// About 4x the price of deepseek-flash, so it has its own, smaller daily cap.
+		"SMART_MODEL": "deepseek-v4-pro",
+		"SMART_REASONING": "low",
+		"SMART_DAILY_LIMIT": "20",
 	},
 	"d1_databases": [
 		{

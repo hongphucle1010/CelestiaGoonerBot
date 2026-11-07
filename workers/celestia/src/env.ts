@@ -11,6 +11,12 @@ export interface CelestiaEnv {
 	DEEPSEEK_MODEL: string;
 	/** Maximum DeepSeek calls per UTC day, as a decimal string. */
 	DAILY_AI_LIMIT: string;
+	/** Model for game facts and questions that need thought; empty turns the smart tier off. */
+	SMART_MODEL?: string;
+	/** Thinking effort for the smart model: "low", "high", "max", or anything else for off. */
+	SMART_REASONING?: string;
+	/** Maximum smart replies per UTC day (part of DAILY_AI_LIMIT); after that, chat answers. */
+	SMART_DAILY_LIMIT?: string;
 	/** Shared secret the Gateway process (bots/celestia-gateway) sends to POST /relay. */
 	RELAY_TOKEN?: string;
 }

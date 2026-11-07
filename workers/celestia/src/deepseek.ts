@@ -1,9 +1,21 @@
 /** DeepSeek chat completions (OpenAI-compatible), https://api-docs.deepseek.com/. */
 
-const ENDPOINT = "https://api.deepseek.com/chat/completions";
+export const ENDPOINT = "https://api.deepseek.com/chat/completions";
 const TIMEOUT_MS = 20_000; // well inside the Worker's 30 s waitUntil window
-/** Banter stays short; game answers need room for numbers; /wiki answers a bit more. */
-export const MAX_TOKENS = { chat: 80, withKnowledge: 180, wiki: 320 } as const;
+/**
+ * Banter stays short; game answers need room for numbers; /wiki answers a bit more.
+ * `thinking` covers the reasoning as well as the answer: DeepSeek counts both against max_tokens.
+ */
+export const MAX_TOKENS = { chat: 80, withKnowledge: 180, wiki: 320, thinking: 2000 } as const;
+
+/** chat: everyday banter on the cheap model. smart: game facts and questions that need thought. */
+export type Tier = "chat" | "smart";
+/** DeepSeek thinking effort; null turns thinking off. */
+export type Reasoning = "low" | "high" | "max" | null;
+
+export function parseReasoning(value: string | undefined): Reasoning {
+	return value === "low" || value === "high" || value === "max" ? value : null;
+}
 
 /** normal: answer the caller. styleRewrite: say the caller's line in Celestia's voice. */
 export type ReplyMode = "normal" | "styleRewrite" | "wiki";
@@ -31,6 +43,11 @@ export interface ReplyRequest {
 	/** Where the conversation happens, from describeWhere(). */
 	where: string;
 	mode: ReplyMode;
+	/** Which model tier answers (default chat); only changes the instructions here. */
+	tier?: Tier;
+	/** Thinking effort for this call; null or absent turns thinking off. */
+	reasoning?: Reasoning;
+	timeoutMs?: number;
 	replyTo?: ReplyTarget;
 	/** Live context (lore, roles, presence) from buildContext(), sent as a second system message. */
 	context?: string | null;
@@ -96,6 +113,7 @@ export function formatUserPrompt(
 	mode: ReplyMode,
 	random: () => number = Math.random,
 	replyTo?: ReplyTarget,
+	tier: Tier = "chat",
 ): string {
 	const modeLines =
 		mode === "wiki"
@@ -111,11 +129,16 @@ export function formatUserPrompt(
 					"Avoid repeating your common opening patterns; vary cadence and word choice.",
 					...styleVariation(random),
 				]
+			: tier === "smart"
+			? [
+					"This message needs a correct, thoughtful answer (game facts, explanation or reasoning).",
+					"Get the substance right first, then say it in character in up to 4 short sentences.",
+				]
 			: [];
 	return [
 		"Stay fully in character and reply with one short Discord-style message.",
 		"Do not explain your reasoning.",
-		...(mode === "wiki" ? [] : ["Keep the response under 2 sentences, unless a game question needs a few more for the facts."]),
+		...(mode === "wiki" || tier === "smart" ? [] : ["Keep the response under 2 sentences, unless a game question needs a few more for the facts."]),
 		...modeLines,
 		"",
 		"Discord context:",
@@ -136,6 +159,7 @@ export function formatUserPrompt(
 export async function generateReply(request: ReplyRequest): Promise<string> {
 	const random = request.random ?? Math.random;
 	const fetchFn = request.fetchFn ?? fetch;
+	const reasoning = request.reasoning ?? null;
 	const response = await fetchFn(ENDPOINT, {
 		method: "POST",
 		headers: { Authorization: `Bearer ${request.apiKey}`, "Content-Type": "application/json" },
@@ -156,18 +180,24 @@ export async function generateReply(request: ReplyRequest): Promise<string> {
 						request.mode,
 						random,
 						request.replyTo,
+						request.tier,
 					),
 				},
 			],
-			// deepseek-flash thinks by default: the reasoning would use up max_tokens (empty answer),
-			// cost output tokens and ignore temperature. Short banter needs no reasoning.
-			thinking: { type: "disabled" },
-			temperature: request.mode === "styleRewrite" ? 1.35 : request.mode === "wiki" ? 0.8 : 1.1,
-			max_tokens:
-				request.mode === "wiki" ? MAX_TOKENS.wiki : request.knowledge ? MAX_TOKENS.withKnowledge : MAX_TOKENS.chat,
+			// DeepSeek models think by default. Banter needs no reasoning: it would use up the small
+			// max_tokens (empty answer) and cost output tokens. Smart replies opt in with an effort.
+			...(reasoning
+				? { thinking: { type: "enabled" }, reasoning_effort: reasoning, max_tokens: MAX_TOKENS.thinking }
+				: {
+						thinking: { type: "disabled" },
+						// Thinking mode ignores temperature, so it is only sent without it.
+						temperature: request.mode === "styleRewrite" ? 1.35 : request.mode === "wiki" ? 0.8 : 1.1,
+						max_tokens:
+							request.mode === "wiki" ? MAX_TOKENS.wiki : request.knowledge ? MAX_TOKENS.withKnowledge : MAX_TOKENS.chat,
+					}),
 			stream: false,
 		}),
-		signal: AbortSignal.timeout(TIMEOUT_MS),
+		signal: AbortSignal.timeout(request.timeoutMs ?? TIMEOUT_MS),
 	});
 	if (!response.ok) throw new Error(`DeepSeek request failed: HTTP ${response.status}`);
 

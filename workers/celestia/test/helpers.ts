@@ -46,6 +46,9 @@ export function makeEnv(publicKeyHex: string, overrides: Partial<CelestiaEnv> = 
 		DEEPSEEK_API_KEY: "deepseek-secret",
 		DEEPSEEK_MODEL: "deepseek-flash",
 		DAILY_AI_LIMIT: "200",
+		SMART_MODEL: "deepseek-v4-pro",
+		SMART_REASONING: "low",
+		SMART_DAILY_LIMIT: "20",
 		...overrides,
 	};
 }
@@ -123,6 +126,7 @@ export function makeDeps(reply: string | Error = "ara ara~") {
 		lore,
 		discord: discord as unknown as DiscordRest,
 		generate,
+		classify: vi.fn<Deps["classify"]>(async () => "chat"),
 		now: () => Date.UTC(2026, 10, 4, 10),
 		emojis: async () => new Map(),
 		wiki: { titles: async () => [], search: async () => [] },

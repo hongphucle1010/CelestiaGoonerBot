@@ -1,5 +1,13 @@
 import { COMMAND, MAX_PROMPT_LENGTH } from "./commands";
-import { describeWhere, generateReply, type ReplyMode, type ReplyRequest, type ReplyTarget } from "./deepseek";
+import {
+	describeWhere,
+	generateReply,
+	parseReasoning,
+	type ReplyMode,
+	type ReplyRequest,
+	type ReplyTarget,
+	type Tier,
+} from "./deepseek";
 import {
 	CallbackType,
 	CommandType,
@@ -21,13 +29,17 @@ import { handleLore } from "./loreCommand";
 import { SYSTEM_PROMPT } from "./persona";
 import { D1Store, type Store } from "./store";
 import { verifyDiscordSignature } from "./verify";
+import { classifyTier, fallbackTier, ruleTier, type ClassifyInput } from "./router";
 
 /** Things the handler needs from the outside world; replaced by fakes in tests. */
 export interface Deps {
 	store: Store;
 	lore: LoreStore;
 	discord: DiscordRest;
-	generate: (request: Omit<ReplyRequest, "apiKey" | "model" | "system">) => Promise<string>;
+	/** Picks the model from `request.tier` (chat when absent). */
+	generate: (request: Omit<ReplyRequest, "apiKey" | "model" | "system" | "reasoning">) => Promise<string>;
+	/** Asks the cheap model whether a message needs the smart tier; null when unsure. */
+	classify: (input: ClassifyInput) => Promise<Tier | null>;
 	now: () => number;
 	/** Celestia's custom emotes; empty when none or when Discord cannot be reached. */
 	emojis: () => Promise<EmojiCatalog>;
@@ -54,13 +66,17 @@ export function productionDeps(env: CelestiaEnv, ctx: ExecutionContext): Deps {
 		emojis: emojiLoader,
 		wiki,
 		wikiTitles: wikiTitleLoader,
-		generate: (request) =>
-			generateReply({
+		generate: (request) => {
+			const smart = request.tier === "smart" && Boolean(env.SMART_MODEL);
+			return generateReply({
 				...request,
 				apiKey: env.DEEPSEEK_API_KEY,
-				model: env.DEEPSEEK_MODEL,
+				model: smart ? env.SMART_MODEL! : env.DEEPSEEK_MODEL,
+				reasoning: smart ? parseReasoning(env.SMART_REASONING) : null,
 				system: SYSTEM_PROMPT,
-			}),
+			});
+		},
+		classify: (input) => classifyTier(input, { apiKey: env.DEEPSEEK_API_KEY, model: env.DEEPSEEK_MODEL }),
 		now: Date.now,
 		defer: (work) => ctx.waitUntil(work),
 	};
@@ -181,6 +197,21 @@ async function gameKnowledge(deps: Deps, conversation: Conversation) {
 	}
 }
 
+/** Time for a smart reply, leaving room for a chat fallback inside the relay's 25 s timeout. */
+export const SMART_TIMEOUT_MS = 14_000;
+const FALLBACK_TIMEOUT_MS = 7_000;
+
+/** Rules first, then the classifier; never throws. */
+async function chooseTier(deps: Deps, conversation: Conversation): Promise<{ tier: Tier | null; via: string }> {
+	const byRule = ruleTier(conversation.mode, conversation.message);
+	if (byRule) return { tier: byRule, via: "rule" };
+	try {
+		return { tier: await deps.classify({ message: conversation.message, replyTo: conversation.replyTo }), via: "classifier" };
+	} catch {
+		return { tier: null, via: "classifier" };
+	}
+}
+
 /** Daily cap, history in, DeepSeek, history out. Never throws. Shared by commands and /relay. */
 export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conversation): Promise<ConversationResult> {
 	if (!env.DEEPSEEK_API_KEY) return { ok: false, text: TEXT.notConfigured };
@@ -188,26 +219,46 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 		const limit = Number(env.DAILY_AI_LIMIT) || 0;
 		if (!(await deps.store.takeDailyCall(utcDay(deps.now()), limit))) return { ok: false, text: TEXT.tired };
 
-		const [history, context, emojis, excerpts] = await Promise.all([
+		const [history, context, emojis, excerpts, choice] = await Promise.all([
 			deps.store.recentTurns(conversation.scopeId, conversation.userId),
 			liveContext(deps, conversation),
 			deps.emojis(),
 			gameKnowledge(deps, conversation),
+			chooseTier(deps, conversation),
 		]);
+		let tier = choice.tier ?? fallbackTier(conversation.message, excerpts.length > 0);
+		const via = choice.tier ? choice.via : "fallback";
+		// The smart model costs more, so it has its own daily cap; past it, the chat model answers.
+		const smartLimit = Number(env.SMART_DAILY_LIMIT) || 0;
+		if (tier === "smart" && !(env.SMART_MODEL && (await deps.store.takeDailyCall(`${utcDay(deps.now())}:smart`, smartLimit)))) {
+			tier = "chat";
+		}
+		console.log(`Celestia reply: tier=${tier} via=${via} mode=${conversation.mode}`);
+
+		const request = {
+			history,
+			message: conversation.message,
+			userName: conversation.userName,
+			where: conversation.where,
+			mode: conversation.mode,
+			replyTo: conversation.replyTo,
+			context,
+			emotes: emojiInstructions(emojis),
+			knowledge: knowledgeContext(excerpts),
+		};
+		let answer: string;
+		if (tier === "smart") {
+			try {
+				answer = await deps.generate({ ...request, tier, timeoutMs: SMART_TIMEOUT_MS });
+			} catch (error) {
+				console.error("Smart reply failed, using the chat model:", (error as Error).message);
+				answer = await deps.generate({ ...request, tier: "chat", timeoutMs: FALLBACK_TIMEOUT_MS });
+			}
+		} else {
+			answer = await deps.generate({ ...request, tier });
+		}
 		// History keeps the short ":name:" form; the posted reply gets real emoji markup.
-		const raw = truncate(
-			await deps.generate({
-				history,
-				message: conversation.message,
-				userName: conversation.userName,
-				where: conversation.where,
-				mode: conversation.mode,
-				replyTo: conversation.replyTo,
-				context,
-				emotes: emojiInstructions(emojis),
-				knowledge: knowledgeContext(excerpts),
-			}),
-		);
+		const raw = truncate(answer);
 		const reply = truncate(renderEmojis(raw, emojis));
 		await deps.store.appendTurns(
 			conversation.scopeId,
