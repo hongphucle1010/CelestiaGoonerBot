@@ -58,6 +58,16 @@ describe("wiki text extraction", () => {
 		expect(text).not.toContain("<");
 	});
 
+	it("drops navigation boxes, nested divs and all, but keeps what follows", () => {
+		const html = `<p>Lawine is a duelist.</p><div class="navbox-styles"></div><div role="navigation" class="navbox"><div>Playable Characters<div class="navbox-character-list">Bai Mo Celestia</div></div></div><p>After.</p>`;
+		const text = htmlToText(html);
+
+		expect(text).toContain("Lawine is a duelist.");
+		expect(text).toContain("After.");
+		expect(text).not.toContain("Playable Characters");
+		expect(text).not.toContain("Bai Mo");
+	});
+
 	it("splits sections at h2, keeps h3 inside, and drops gallery sections", () => {
 		const sections = splitSections(htmlToText(SKILL_HTML));
 
@@ -181,6 +191,23 @@ describe("excerpts and context", () => {
 		const hits = await findExcerpts(store, "celestia ult", { pages: ["Celestia"] });
 
 		expect(hits.map((h) => h.title)).toEqual(["Celestia", "Lawine"]);
+	});
+
+	it("gives each named subject its share, so a comparison covers both", async () => {
+		const asked: (readonly string[] | null)[] = [];
+		const store: WikiStore = {
+			titles: async () => [],
+			search: async (_m, titles, limit) => {
+				asked.push(titles);
+				const title = titles?.[0] ?? "Other";
+				return Array.from({ length: limit }, (_, i) => hit(title, `${title} ${i}`));
+			},
+		};
+
+		const hits = await findExcerpts(store, "Lawine ult vs Bai Mo ult", { pages: ["Bai Mo", "Bai Mo/damage", "Lawine"] });
+
+		expect(asked).toEqual([["Bai Mo", "Bai Mo/damage"], ["Lawine"]]);
+		expect(hits.map((h) => h.title)).toEqual(["Bai Mo", "Bai Mo", "Lawine", "Lawine"]);
 	});
 
 	it("frames excerpts as the source of game facts and lists distinct sources", () => {

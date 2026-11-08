@@ -64,9 +64,32 @@ function labelTabs(html: string): string {
 	});
 }
 
+const NAVBOX_OPENING = /<div\b[^>]*\bclass="(?:[^"]* )?navbox(?: [^"]*)?"[^>]*>/gi;
+
+/**
+ * Drops navigation boxes (the list of every character at the bottom of each page): they
+ * name all characters, so they matched every comparison question and crowded out the
+ * real facts. They nest divs, so each is cut at its balanced closing tag.
+ */
+export function removeNavboxes(html: string): string {
+	let out = "";
+	let from = 0;
+	for (const match of html.matchAll(NAVBOX_OPENING)) {
+		if (match.index < from) continue; // inside a navbox already removed
+		out += html.slice(from, match.index);
+		const tags = /<div\b[^>]*>|<\/div>/gi;
+		tags.lastIndex = match.index + match[0].length;
+		let depth = 1;
+		let tag: RegExpExecArray | null;
+		while (depth > 0 && (tag = tags.exec(html))) depth += tag[0].startsWith("</") ? -1 : 1;
+		from = depth === 0 ? tags.lastIndex : html.length;
+	}
+	return out + html.slice(from);
+}
+
 /** Plain text with heading markers (`\0H2 Title`, `\0H3 Title`) on their own lines. */
 export function htmlToText(html: string): string {
-	let text = labelTabs(html.replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ""))
+	let text = labelTabs(removeNavboxes(html.replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, "")))
 		.replace(/<sup[^>]*class="[^"]*reference[^"]*"[^>]*>[\s\S]*?<\/sup>/gi, "")
 		.replace(/<span[^>]*class="[^"]*mw-editsection[^"]*"[^>]*>[\s\S]*?<\/span>/gi, "")
 		.replace(/<ul[^>]*class="[^"]*gallery[^"]*"[^>]*>[\s\S]*?<\/ul>/gi, "")
@@ -99,7 +122,8 @@ export function splitSections(text: string): { section: string; text: string }[]
 	return sections
 		.filter((s) => !SKIPPED_SECTIONS.has(s.section.toLowerCase()))
 		.map((s) => ({ section: s.section, text: s.lines.join("\n").trim() }))
-		.filter((s) => s.text.replace(/^### .*$/gm, "").trim().length > 0);
+		// Leftovers such as a lone "↑ [1]" reference marker carry no words.
+		.filter((s) => /\p{L}{3}/u.test(s.text.replace(/^### .*$/gm, "")));
 }
 
 /** Packs whole lines into chunks of at most `max` characters; overlong lines are cut. */

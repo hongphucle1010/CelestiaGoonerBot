@@ -134,12 +134,29 @@ export function planLookup(
 	return { pages: withDamage };
 }
 
-/** Best excerpts: from the named pages first, topped up from the whole wiki. */
+/** Named pages grouped by subject: "Lawine" and "Lawine/damage" belong together. */
+export function pageGroups(pages: readonly string[]): string[][] {
+	const groups = new Map<string, string[]>();
+	for (const page of pages) {
+		const subject = page.replace(/\/damage$/, "");
+		groups.set(subject, [...(groups.get(subject) ?? []), page]);
+	}
+	return [...groups.values()];
+}
+
+/**
+ * Best excerpts: from the named pages first, topped up from the whole wiki. When several
+ * subjects are named ("Lawine vs Bai Mo"), each gets its share of the hits, so one page
+ * cannot take them all and leave the comparison one-sided.
+ */
 export async function findExcerpts(store: WikiStore, message: string, plan: { pages: string[] }): Promise<WikiHit[]> {
 	const match = ftsQuery(message);
 	if (!match) return [];
 	const withHistory = CHANGE_WORDS.test(message);
-	const hits = plan.pages.length ? await store.search(match, plan.pages, MAX_HITS, withHistory) : [];
+	const groups = pageGroups(plan.pages);
+	const share = Math.max(1, Math.floor(MAX_HITS / Math.max(1, groups.length)));
+	const perGroup = await Promise.all(groups.map((pages) => store.search(match, pages, share, withHistory)));
+	const hits = perGroup.flat().slice(0, MAX_HITS);
 	if (hits.length < MAX_HITS) {
 		const more = await store.search(match, null, MAX_HITS, withHistory);
 		for (const hit of more) {
