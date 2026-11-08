@@ -11,6 +11,7 @@ export const COMMAND = {
 	askAboutMessage: "Ask Celestia",
 	lore: "lore",
 	wiki: "wiki",
+	card: "card",
 } as const;
 
 /** Subcommands of /lore. */
@@ -88,6 +89,21 @@ export const COMMAND_DEFINITIONS = [
 				description: "For example: what does Celestia's ultimate do?",
 				required: true,
 				max_length: MAX_PROMPT_LENGTH,
+			},
+		],
+	},
+	{
+		type: 1,
+		name: COMMAND.card,
+		description: "Show a Strinova character's card: role, weapon and skills, from the wiki.",
+		options: [
+			{
+				type: STRING,
+				name: "character",
+				description: "Start typing a name",
+				required: true,
+				autocomplete: true,
+				max_length: 50,
 			},
 		],
 	},

@@ -26,6 +26,7 @@ import { cachedValue } from "./cache";
 import { D1WikiStore, findExcerpts, knowledgeContext, planLookup, sources, type WikiStore } from "./wiki";
 import { D1LoreStore, type LoreStore } from "./lore";
 import { handleLore } from "./loreCommand";
+import { cardAutocomplete, D1CardStore, handleCard, type CardStore } from "./card";
 import { SYSTEM_PROMPT } from "./persona";
 import { D1Store, type Store } from "./store";
 import { verifyDiscordSignature } from "./verify";
@@ -46,6 +47,10 @@ export interface Deps {
 	wiki: WikiStore;
 	/** Wiki page titles (cached), used to spot game questions. */
 	wikiTitles: () => Promise<string[]>;
+	/** Character cards for /card. */
+	cards: CardStore;
+	/** Titles that have a card (cached), for /card and its autocomplete. */
+	cardTitles: () => Promise<string[]>;
 	/** Runs work after the response is sent (ctx.waitUntil in production). */
 	defer: (work: Promise<unknown>) => void;
 }
@@ -53,12 +58,15 @@ export interface Deps {
 /** One cached emoji loader per Worker isolate, created on first use. */
 let emojiLoader: (() => Promise<EmojiCatalog>) | null = null;
 let wikiTitleLoader: (() => Promise<string[]>) | null = null;
+let cardTitleLoader: (() => Promise<string[]>) | null = null;
 
 export function productionDeps(env: CelestiaEnv, ctx: ExecutionContext): Deps {
 	const discord = new DiscordRest(env.DISCORD_APPLICATION_ID, env.DISCORD_BOT_TOKEN, fetch);
 	emojiLoader ??= cachedCatalog(() => discord.applicationEmojis());
 	const wiki = new D1WikiStore(env.DB);
 	wikiTitleLoader ??= cachedValue("wiki titles", () => wiki.titles(), [] as string[]);
+	const cards = new D1CardStore(env.DB);
+	cardTitleLoader ??= cachedValue("card titles", () => cards.cardTitles(), [] as string[]);
 	return {
 		store: new D1Store(env.DB),
 		lore: new D1LoreStore(env.DB),
@@ -66,6 +74,8 @@ export function productionDeps(env: CelestiaEnv, ctx: ExecutionContext): Deps {
 		emojis: emojiLoader,
 		wiki,
 		wikiTitles: wikiTitleLoader,
+		cards,
+		cardTitles: cardTitleLoader,
 		generate: (request) => {
 			const smart = request.tier === "smart" && Boolean(env.SMART_MODEL);
 			return generateReply({
@@ -304,6 +314,9 @@ function handleCommand(interaction: Interaction, env: CelestiaEnv, deps: Deps): 
 		case COMMAND.lore:
 			return handleLore(interaction, deps.lore, deps.now());
 
+		case COMMAND.card:
+			return handleCard(interaction, deps.cards, deps.cardTitles);
+
 		case COMMAND.ping:
 			return message("Pong! [sips tea]");
 
@@ -414,5 +427,8 @@ export async function handleInteraction(request: Request, env: CelestiaEnv, deps
 
 	if (interaction.type === InteractionType.PING) return json({ type: CallbackType.PONG });
 	if (interaction.type === InteractionType.APPLICATION_COMMAND) return handleCommand(interaction, env, deps);
+	if (interaction.type === InteractionType.AUTOCOMPLETE && interaction.data?.name === COMMAND.card) {
+		return cardAutocomplete(interaction, deps.cardTitles);
+	}
 	return json({ error: "unsupported_interaction" }, 400);
 }

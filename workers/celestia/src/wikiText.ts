@@ -144,6 +144,134 @@ export function chunkText(text: string, max = MAX_CHUNK_CHARS): string[] {
 	return chunks;
 }
 
+/** A character's profile card for /card, read from the infobox, skill boxes and weapon box. */
+export interface CharacterCard {
+	name: string;
+	/** In-game title, e.g. "The Enforcer". */
+	epithet?: string;
+	role?: string;
+	faction?: string;
+	birthday?: string;
+	description?: string;
+	quote?: string;
+	/** The infobox header colour, as "#rrggbb". */
+	color?: string;
+	portrait?: string;
+	weapon?: { name: string; kind?: string; description?: string; image?: string };
+	skills: { kind: string; name: string; type?: string; description: string }[];
+}
+
+const MAX_SKILL_CHARS = 500;
+
+/** The index just past the `</div>` that closes the div opened at `start`, or the end. */
+function divEnd(html: string, start: number): number {
+	const tags = /<div\b[^>]*>|<\/div>/gi;
+	tags.lastIndex = html.indexOf(">", start) + 1;
+	let depth = 1;
+	let tag: RegExpExecArray | null;
+	while (depth > 0 && (tag = tags.exec(html))) depth += tag[0].startsWith("</") ? -1 : 1;
+	return depth === 0 ? tags.lastIndex : html.length;
+}
+
+/** Every div with the given class, outer HTML included. */
+function divsWithClass(html: string, className: string): string[] {
+	const opening = new RegExp(`<div\\b[^>]*\\bclass="(?:[^"]* )?${className}(?: [^"]*)?"[^>]*>`, "gi");
+	return [...html.matchAll(opening)].map((m) => html.slice(m.index, divEnd(html, m.index)));
+}
+
+function plain(html: string): string {
+	const text = html
+		.replace(/<(style|sup|small)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+		// A missing image shows its alt text ("Logo of …") instead: drop it.
+		.replace(/<span\b[^>]*\bmw-broken-media\b[^>]*>[^<]*<\/span>/gi, "")
+		.replace(/<br\s*\/?>/gi, ", ")
+		.replace(/<\/(p|div|li)>/gi, "\n")
+		.replace(/<[^>]+>/g, "");
+	return decodeEntities(text)
+		.split("\n")
+		.map((line) => line.replace(/[ \t ]+/g, " ").trim())
+		.filter(Boolean)
+		.join("\n");
+}
+
+function imageUrl(html: string): string | undefined {
+	const img = /<img\b[^>]*>/i.exec(html)?.[0];
+	if (!img) return undefined;
+	const retina = /\bsrcset="[^"]*?(\S+) 2x/i.exec(img)?.[1];
+	const src = retina ?? /\bsrc="([^"]+)"/i.exec(img)?.[1];
+	if (!src) return undefined;
+	const url = decodeEntities(src);
+	return url.startsWith("//") ? `https:${url}` : url;
+}
+
+function cut(text: string, max: number): string {
+	return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** The card for a character page, or null for any page without a character infobox. */
+export function characterCard(html: string): CharacterCard | null {
+	const infobox = /<table\b[^>]*class="[^"]*\bcharacter-infobox\b[^"]*"[^>]*>([\s\S]*?)<\/table>/i.exec(html)?.[1];
+	if (!infobox) return null;
+	const header = /<th\b([^>]*)>([\s\S]*?)<\/th>/i.exec(infobox);
+	const fields = new Map<string, string>();
+	for (const row of infobox.matchAll(/<tr>\s*<td>([^<]+)<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>\s*<\/tr>/gi)) {
+		const value = plain(row[2]).replace(/\n/g, " ");
+		if (value) fields.set(row[1].trim().toLowerCase(), value);
+	}
+	const name = fields.get("nameen") ?? (header ? plain(header[2]) : "");
+	if (!name) return null;
+
+	const skills = divsWithClass(html, "skill-box").flatMap((box) => {
+		const heading = /<div class="skill-header">([\s\S]*?)<\/div>/i.exec(box);
+		if (!heading) return [];
+		const [kind, ...rest] = plain(heading[1]).split(": ");
+		// The first tab is the plain description; the others hold per-mode numbers and videos.
+		const panelStart = box.search(/<div class="tab-panel"/i);
+		const body = panelStart >= 0 ? box.slice(panelStart, divEnd(box, panelStart)) : (divsWithClass(box, "skill-body")[0] ?? "");
+		const lines = plain(body).split("\n");
+		const type = lines.find((l) => l.startsWith("Type:"))?.slice(5).trim();
+		const described = lines.filter((l) => !l.startsWith("Type:")).join(" ").replace(/^Description:\s*/, "");
+		return [
+			{
+				kind: kind.replace(/\s*Skill$/i, "").trim(),
+				name: rest.join(": ").trim() || kind.trim(),
+				...(type ? { type } : {}),
+				description: cut(described, MAX_SKILL_CHARS),
+			},
+		];
+	});
+
+	const weaponBox = divsWithClass(html, "primary-weapon-container")[0];
+	let weapon: CharacterCard["weapon"];
+	if (weaponBox) {
+		const title = plain(divsWithClass(weaponBox, "weapon-title")[0] ?? "");
+		const [, weaponName, kind] = /^(.*?)\s*(?:\(([^)]+)\))?$/.exec(title) ?? [];
+		const text = plain(divsWithClass(weaponBox, "weapon-text")[0] ?? "").replace(/\n/g, " ");
+		const image = imageUrl(divsWithClass(weaponBox, "weapon-image")[0] ?? "");
+		if (weaponName) {
+			weapon = { name: weaponName, ...(kind ? { kind } : {}), ...(text ? { description: text } : {}), ...(image ? { image } : {}) };
+		}
+	}
+
+	const color = /background-color:\s*(#[0-9a-f]{6}|#[0-9a-f]{3})\b/i.exec(header?.[1] ?? "")?.[1];
+	const optional = {
+		epithet: fields.get("title"),
+		role: fields.get("role"),
+		faction: fields.get("faction"),
+		birthday: fields.get("birthday"),
+		description: fields.get("description"),
+		quote: fields.get("quote"),
+		color,
+		portrait: imageUrl(infobox),
+		weapon,
+	};
+	return {
+		name,
+		...Object.fromEntries(Object.entries(optional).filter(([, v]) => v !== undefined)),
+		skills,
+	};
+}
+
 /** The whole pipeline: rendered page HTML to searchable chunks. */
 export function pageChunks(html: string, max = MAX_CHUNK_CHARS): WikiChunk[] {
 	return splitSections(htmlToText(html)).flatMap(({ section, text }) =>

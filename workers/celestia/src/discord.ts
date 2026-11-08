@@ -6,8 +6,8 @@ const USER_AGENT = "DiscordBot (https://github.com/hongphucle1010/LuckyPear04_Su
 const MAX_CONTENT_LENGTH = 2000;
 export const EPHEMERAL = 1 << 6;
 
-export const InteractionType = { PING: 1, APPLICATION_COMMAND: 2 } as const;
-export const CallbackType = { PONG: 1, MESSAGE: 4, DEFERRED_MESSAGE: 5 } as const;
+export const InteractionType = { PING: 1, APPLICATION_COMMAND: 2, AUTOCOMPLETE: 4 } as const;
+export const CallbackType = { PONG: 1, MESSAGE: 4, DEFERRED_MESSAGE: 5, AUTOCOMPLETE_RESULT: 8 } as const;
 export const CommandType = { CHAT_INPUT: 1, MESSAGE: 3 } as const;
 
 /** Never let generated text ping anyone, including the author of a replied-to message. */
@@ -30,6 +30,8 @@ export interface InteractionOption {
 	name: string;
 	type: number;
 	value?: unknown;
+	/** Set on the option being typed in an autocomplete interaction. */
+	focused?: boolean;
 	/** Present on subcommands. */
 	options?: InteractionOption[];
 }

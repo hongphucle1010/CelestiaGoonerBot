@@ -15,7 +15,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pageChunks, pageUrl, shouldSync } from "../src/wikiText.ts";
+import { characterCard, pageChunks, pageUrl, shouldSync } from "../src/wikiText.ts";
 
 const API = "https://strinova.org/w/api.php";
 const USER_AGENT = "LuckyPear04-celestia-wiki-sync/1.0 (personal Discord bot; https://github.com/hongphucle1010)";
@@ -107,12 +107,19 @@ async function main() {
 
 	const statements: string[][] = [];
 	let chunkCount = 0;
+	let cardCount = 0;
 	for (const [index, [title, revid]] of changed.entries()) {
 		const data = await api({ action: "parse", page: title, prop: "text", disabletoc: "1", disableeditsection: "1" });
 		const chunks = pageChunks(data.parse.text);
 		chunkCount += chunks.length;
 		const url = pageUrl(title);
-		const page = [`DELETE FROM wiki_fts WHERE title = ${quote(title)};`];
+		const page = [`DELETE FROM wiki_fts WHERE title = ${quote(title)};`, `DELETE FROM wiki_card WHERE title = ${quote(title)};`];
+		// Character pages also get a profile card for /card.
+		const card = characterCard(data.parse.text);
+		if (card) {
+			cardCount++;
+			page.push(`INSERT INTO wiki_card (title, card) VALUES (${quote(title)}, ${quote(JSON.stringify(card))});`);
+		}
 		for (const chunk of chunks) {
 			page.push(
 				`INSERT INTO wiki_fts (title, section, body, url) VALUES (${quote(title)}, ${quote(chunk.section)}, ${quote(chunk.body)}, ${quote(url)});`,
@@ -127,10 +134,14 @@ async function main() {
 		await sleep(DELAY_MS);
 	}
 	for (const title of removed) {
-		statements.push([`DELETE FROM wiki_fts WHERE title = ${quote(title)};`, `DELETE FROM wiki_page WHERE title = ${quote(title)};`]);
+		statements.push([
+			`DELETE FROM wiki_fts WHERE title = ${quote(title)};`,
+			`DELETE FROM wiki_card WHERE title = ${quote(title)};`,
+			`DELETE FROM wiki_page WHERE title = ${quote(title)};`,
+		]);
 	}
 
-	console.log(`${chunkCount} chunks from ${changed.length} pages.`);
+	console.log(`${chunkCount} chunks and ${cardCount} character cards from ${changed.length} pages.`);
 	if (dryRun || statements.length === 0) return;
 
 	const dir = mkdtempSync(join(tmpdir(), "wiki-sync-"));

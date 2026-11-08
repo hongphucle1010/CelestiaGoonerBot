@@ -131,6 +131,8 @@ export function makeDeps(reply: string | Error = "ara ara~") {
 		emojis: async () => new Map(),
 		wiki: { titles: async () => [], search: async () => [] },
 		wikiTitles: async () => [],
+		cards: { cardTitles: async () => [], card: async () => null },
+		cardTitles: async () => [],
 		defer: (work) => deferred.push(work),
 	};
 	return { deps, discord, generate, store, lore, settle: () => Promise.all(deferred) };
