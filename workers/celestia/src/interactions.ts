@@ -27,6 +27,7 @@ import { D1WikiStore, findExcerpts, knowledgeContext, planLookup, sources, type 
 import { D1LoreStore, type LoreStore } from "./lore";
 import { handleLore } from "./loreCommand";
 import { cardAutocomplete, D1CardStore, handleCard, type CardStore } from "./card";
+import { D1PlayerStore, handlePlayer, playerAutocomplete, playerSummary, type PlayerStore } from "./player";
 import { SYSTEM_PROMPT } from "./persona";
 import { D1Store, type Store } from "./store";
 import { verifyDiscordSignature } from "./verify";
@@ -51,6 +52,8 @@ export interface Deps {
 	cards: CardStore;
 	/** Titles that have a card (cached), for /card and its autocomplete. */
 	cardTitles: () => Promise<string[]>;
+	/** Self-reported Strinova player cards for /player. */
+	players: PlayerStore;
 	/** Runs work after the response is sent (ctx.waitUntil in production). */
 	defer: (work: Promise<unknown>) => void;
 }
@@ -76,6 +79,7 @@ export function productionDeps(env: CelestiaEnv, ctx: ExecutionContext): Deps {
 		wikiTitles: wikiTitleLoader,
 		cards,
 		cardTitles: cardTitleLoader,
+		players: new D1PlayerStore(env.DB),
 		generate: (request) => {
 			const smart = request.tier === "smart" && Boolean(env.SMART_MODEL);
 			return generateReply({
@@ -174,15 +178,18 @@ async function liveContext(deps: Deps, conversation: Conversation): Promise<stri
 	const people = uniquePeople([caller, ...(conversation.people ?? [])]);
 	if (!conversation.guildId) return buildContext({ people: [], memberNotes: [], serverNotes: [], online: conversation.online });
 	try {
-		const [memberNotes, serverNotes] = await Promise.all([
+		const [memberNotes, serverNotes, players] = await Promise.all([
 			deps.lore.memberNotes(conversation.guildId, people.map((p) => p.id)),
 			deps.lore.serverNotes(conversation.guildId),
+			// Player cards are extra: a failure there must not drop the lore.
+			deps.players.profiles(conversation.guildId, people.map((p) => p.id)).catch(() => []),
 		]);
+		const games = new Map(players.map((p) => [p.userId, playerSummary(p)]));
 		// Only describe people who have something to say about them, plus the caller.
 		const relevant = people.filter(
-			(p) => p.relation === "caller" || p.roles?.length || p.status || memberNotes.some((n) => n.userId === p.id),
+			(p) => p.relation === "caller" || p.roles?.length || p.status || memberNotes.some((n) => n.userId === p.id) || games.has(p.id),
 		);
-		return buildContext({ people: relevant, memberNotes, serverNotes, online: conversation.online });
+		return buildContext({ people: relevant, memberNotes, serverNotes, online: conversation.online, players: games });
 	} catch (error) {
 		console.error("Loading lore failed:", (error as Error).message);
 		return buildContext({ people, memberNotes: [], serverNotes: [], online: conversation.online });
@@ -317,6 +324,9 @@ function handleCommand(interaction: Interaction, env: CelestiaEnv, deps: Deps): 
 		case COMMAND.card:
 			return handleCard(interaction, deps.cards, deps.cardTitles);
 
+		case COMMAND.player:
+			return handlePlayer(interaction, deps.players, deps.cardTitles, deps.now());
+
 		case COMMAND.ping:
 			return message("Pong! [sips tea]");
 
@@ -429,6 +439,9 @@ export async function handleInteraction(request: Request, env: CelestiaEnv, deps
 	if (interaction.type === InteractionType.APPLICATION_COMMAND) return handleCommand(interaction, env, deps);
 	if (interaction.type === InteractionType.AUTOCOMPLETE && interaction.data?.name === COMMAND.card) {
 		return cardAutocomplete(interaction, deps.cardTitles);
+	}
+	if (interaction.type === InteractionType.AUTOCOMPLETE && interaction.data?.name === COMMAND.player) {
+		return playerAutocomplete(interaction, deps.cardTitles);
 	}
 	return json({ error: "unsupported_interaction" }, 400);
 }

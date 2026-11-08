@@ -17,6 +17,8 @@ export interface DiscordUser {
 	id: string;
 	username: string;
 	global_name?: string | null;
+	/** Avatar hash, for cdn.discordapp.com/avatars/{id}/{hash}.png. */
+	avatar?: string | null;
 }
 
 export interface ResolvedMessage {

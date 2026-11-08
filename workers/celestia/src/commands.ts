@@ -12,6 +12,15 @@ export const COMMAND = {
 	lore: "lore",
 	wiki: "wiki",
 	card: "card",
+	player: "player",
+} as const;
+
+/** Subcommands of /player. */
+export const PLAYER = {
+	set: "set",
+	show: "show",
+	leaderboard: "leaderboard",
+	clear: "clear",
 } as const;
 
 /** Subcommands of /lore. */
@@ -105,6 +114,37 @@ export const COMMAND_DEFINITIONS = [
 				autocomplete: true,
 				max_length: 50,
 			},
+		],
+	},
+	{
+		type: 1,
+		name: COMMAND.player,
+		description: "Your Strinova player card: IGN, rank, SP and mains, for everyone here to see.",
+		options: [
+			{
+				type: SUB_COMMAND,
+				name: PLAYER.set,
+				description: "Create or update your card. Only the fields you fill change; type - to clear one.",
+				options: [
+					{ type: STRING, name: "ign", description: "Your in-game name", required: false, max_length: 32 },
+					{ type: STRING, name: "rank", description: "Your current rank, e.g. Quark II", required: false, autocomplete: true, max_length: 30 },
+					{ type: INTEGER, name: "sp", description: "Strinovium Points in that rank", required: false, min_value: 0, max_value: 99999 },
+					{ type: STRING, name: "main", description: "Your main character", required: false, autocomplete: true, max_length: 40 },
+					{ type: STRING, name: "main2", description: "Second main", required: false, autocomplete: true, max_length: 40 },
+					{ type: STRING, name: "main3", description: "Third main", required: false, autocomplete: true, max_length: 40 },
+					{ type: STRING, name: "uid", description: "Your in-game UID, so friends can add you", required: false, max_length: 24 },
+					{ type: STRING, name: "region", description: "Your server or region", required: false, max_length: 20 },
+					{ type: STRING, name: "note", description: "A short line about you as a player", required: false, max_length: 150 },
+				],
+			},
+			{
+				type: SUB_COMMAND,
+				name: PLAYER.show,
+				description: "Post someone's player card here (yours by default).",
+				options: [{ type: USER, name: "user", description: "Leave empty for yourself", required: false }],
+			},
+			{ type: SUB_COMMAND, name: PLAYER.leaderboard, description: "The server's top players by rank." },
+			{ type: SUB_COMMAND, name: PLAYER.clear, description: "Delete your player card." },
 		],
 	},
 	// Right-click a message > Apps > Ask Celestia: she replies to that message.
