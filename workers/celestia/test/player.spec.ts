@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import migration from "../migrations/0005_player.sql?raw";
 import { buildContext } from "../src/context";
 import { handleInteraction } from "../src/interactions";
-import { D1PlayerStore, parseRank, playerSummary, rankChoices, RANKS, type PlayerProfile } from "../src/player";
+import { D1PlayerStore, PLAYER_TEXT, parseRank, playerSummary, rankChoices, RANKS, type PlayerProfile } from "../src/player";
 import { CALLER, command, GUILD, makeDeps, makeEnv, makeSigner } from "./helpers";
 
 const db = (env as unknown as { DB: D1Database }).DB;
@@ -40,6 +40,10 @@ async function run(payload: object, setup: (fakes: ReturnType<typeof makeDeps>) 
 	const signer = await makeSigner();
 	const fakes = makeDeps();
 	fakes.deps.cardTitles = async () => ["Lawine", "Michele", "Ming", "Bai Mo"];
+	fakes.deps.cards = {
+		cardTitles: fakes.deps.cardTitles,
+		card: async (title) => (title === "Michele" ? null : { name: title, skills: [], portrait: `https://w/${title.replace(" ", "_")}.png` }),
+	};
 	setup(fakes);
 	const response = await handleInteraction(await signer.request(payload), makeEnv(signer.publicKeyHex), fakes.deps);
 	return { fakes, body: (await response.json()) as { type: number; data: any } };
@@ -90,6 +94,40 @@ describe("/player set", () => {
 		expect(rank.body.data.content).toContain("isn't a Strinova rank");
 		expect(main.body.data.content).toContain("I don't know a character called **mi**");
 		expect(main.fakes.players.rows.size).toBe(0);
+	});
+});
+
+describe("card art", () => {
+	it("shows the first main's picture by default", async () => {
+		const { body } = await run(player("set", { ign: "Pear", main: "Bai Mo", main2: "Lawine" }));
+
+		expect(body.data.embeds[0].image).toEqual({ url: "https://w/Bai_Mo.png" });
+		expect(body.data.embeds[0].footer.text).toContain("art: Bai Mo");
+	});
+
+	it("uses the chosen character instead, and '-' goes back to the default", async () => {
+		const chosen = await run(player("set", { art: "ming" }), (f) => f.players.rows.set(`${GUILD}:${CALLER.id}`, profile()));
+		const reset = await run(player("set", { art: "-" }), (f) => f.players.rows.set(`${GUILD}:${CALLER.id}`, profile({ art: "Ming" })));
+
+		expect(chosen.body.data.content).toBe(PLAYER_TEXT.saved);
+		expect(reset.body.data.content).toBe(PLAYER_TEXT.saved);
+		expect(chosen.fakes.players.rows.get(`${GUILD}:${CALLER.id}`)?.art).toBe("Ming");
+		expect(chosen.body.data.embeds[0].image).toEqual({ url: "https://w/Ming.png" });
+		expect(reset.body.data.embeds[0].image).toEqual({ url: "https://w/Lawine.png" });
+	});
+
+	it("has no picture without mains or when the character has no card", async () => {
+		const none = await run(player("set", { ign: "Pear" }));
+		const missing = await run(player("set", { art: "Michele" }), (f) => f.players.rows.set(`${GUILD}:${CALLER.id}`, profile()));
+
+		expect(none.body.data.embeds[0].image).toBeUndefined();
+		expect(missing.body.data.embeds[0].image).toBeUndefined();
+	});
+
+	it("autocompletes the art option with characters", async () => {
+		const { body } = await run(player("set", { art: "la" }, { type: 4 }, "art"));
+
+		expect(body.data.choices.map((c: { name: string }) => c.name)).toEqual(["Lawine"]);
 	});
 });
 
@@ -151,7 +189,7 @@ describe("D1PlayerStore", () => {
 		await store.save("g", profile({ userId: "a", ign: "A2", rank: "Proton I", sp: 7, mains: ["Ming"] }));
 
 		expect(await store.profiles("g", ["a"])).toEqual([
-			{ userId: "a", displayName: "LuckyPear04", ign: "A2", uid: null, rank: "Proton I", sp: 7, mains: ["Ming"], region: null, note: null, updatedAt: 0 },
+			{ userId: "a", displayName: "LuckyPear04", ign: "A2", uid: null, rank: "Proton I", sp: 7, mains: ["Ming"], art: null, region: null, note: null, updatedAt: 0 },
 		]);
 		expect((await store.leaderboard("g", 10)).map((p) => p.ign)).toEqual(["B", "A2"]);
 		expect(await store.remove("g", "a")).toBe(true);

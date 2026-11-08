@@ -10,6 +10,7 @@ CREATE TABLE player_profile (
 	rank TEXT,                   -- one of RANKS in src/player.ts, e.g. "Quark II"
 	sp INTEGER,                  -- Strinovium Points within the rank
 	mains TEXT,                  -- up to 3 character names, comma-separated
+	art TEXT,                    -- character whose picture the card shows; null = first main
 	region TEXT,
 	note TEXT,
 	updated_at INTEGER NOT NULL, -- ms since epoch

@@ -132,6 +132,7 @@ export const COMMAND_DEFINITIONS = [
 					{ type: STRING, name: "main", description: "Your main character", required: false, autocomplete: true, max_length: 40 },
 					{ type: STRING, name: "main2", description: "Second main", required: false, autocomplete: true, max_length: 40 },
 					{ type: STRING, name: "main3", description: "Third main", required: false, autocomplete: true, max_length: 40 },
+					{ type: STRING, name: "art", description: "Character pictured on your card (default: your first main)", required: false, autocomplete: true, max_length: 40 },
 					{ type: STRING, name: "uid", description: "Your in-game UID, so friends can add you", required: false, max_length: 24 },
 					{ type: STRING, name: "region", description: "Your server or region", required: false, max_length: 20 },
 					{ type: STRING, name: "note", description: "A short line about you as a player", required: false, max_length: 150 },

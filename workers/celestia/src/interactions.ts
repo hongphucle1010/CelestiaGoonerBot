@@ -325,7 +325,7 @@ function handleCommand(interaction: Interaction, env: CelestiaEnv, deps: Deps): 
 			return handleCard(interaction, deps.cards, deps.cardTitles);
 
 		case COMMAND.player:
-			return handlePlayer(interaction, deps.players, deps.cardTitles, deps.now());
+			return handlePlayer(interaction, deps.players, deps.cards, deps.cardTitles, deps.now());
 
 		case COMMAND.ping:
 			return message("Pong! [sips tea]");
