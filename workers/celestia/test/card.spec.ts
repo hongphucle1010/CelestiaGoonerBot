@@ -76,6 +76,8 @@ describe("characterCard", () => {
 
 	it("returns null for pages without a character infobox", () => {
 		expect(characterCard("<p>Demolition is a game mode.</p>")).toBeNull();
+		// Song pages reuse the infobox but have no skills.
+		expect(characterCard(PAGE.slice(0, PAGE.indexOf('<div class="mw-heading')))).toBeNull();
 	});
 });
 

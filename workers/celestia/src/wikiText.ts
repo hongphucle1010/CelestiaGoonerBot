@@ -241,6 +241,9 @@ export function characterCard(html: string): CharacterCard | null {
 		];
 	});
 
+	// Song pages reuse the character infobox; only pages with skills are characters.
+	if (skills.length === 0) return null;
+
 	const weaponBox = divsWithClass(html, "primary-weapon-container")[0];
 	let weapon: CharacterCard["weapon"];
 	if (weaponBox) {
