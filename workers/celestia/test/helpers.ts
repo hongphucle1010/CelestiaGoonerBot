@@ -150,6 +150,7 @@ export function makeDeps(reply: string | Error = "ara ara~") {
 		discord: discord as unknown as DiscordRest,
 		generate,
 		classify: vi.fn<Deps["classify"]>(async () => "chat"),
+		translate: vi.fn<Deps["translate"]>(async () => ({ from: "Vietnamese", text: "hello everyone" })),
 		now: () => Date.UTC(2026, 10, 4, 10),
 		emojis: async () => new Map(),
 		wiki: { titles: async () => [], search: async () => [] },

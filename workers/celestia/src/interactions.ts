@@ -32,6 +32,7 @@ import { SYSTEM_PROMPT } from "./persona";
 import { D1Store, type Store } from "./store";
 import { verifyDiscordSignature } from "./verify";
 import { classifyTier, fallbackTier, ruleTier, type ClassifyInput } from "./router";
+import { formatTranslation, MAX_TRANSLATE_CHARS, translateToEnglish, type Translation } from "./translate";
 
 /** Things the handler needs from the outside world; replaced by fakes in tests. */
 export interface Deps {
@@ -42,6 +43,8 @@ export interface Deps {
 	generate: (request: Omit<ReplyRequest, "apiKey" | "model" | "system" | "reasoning">) => Promise<string>;
 	/** Asks the cheap model whether a message needs the smart tier; null when unsure. */
 	classify: (input: ClassifyInput) => Promise<Tier | null>;
+	/** Translates a message to English with the chat model. */
+	translate: (text: string) => Promise<Translation>;
 	now: () => number;
 	/** Celestia's custom emotes; empty when none or when Discord cannot be reached. */
 	emojis: () => Promise<EmojiCatalog>;
@@ -91,6 +94,7 @@ export function productionDeps(env: CelestiaEnv, ctx: ExecutionContext): Deps {
 			});
 		},
 		classify: (input) => classifyTier(input, { apiKey: env.DEEPSEEK_API_KEY, model: env.DEEPSEEK_MODEL }),
+		translate: (text) => translateToEnglish(text, { apiKey: env.DEEPSEEK_API_KEY, model: env.DEEPSEEK_MODEL }),
 		now: Date.now,
 		defer: (work) => ctx.waitUntil(work),
 	};
@@ -293,6 +297,26 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 	}
 }
 
+/** Translates one message to English under the daily cap; no history is kept. Never throws. */
+export async function translateMessage(
+	env: CelestiaEnv,
+	deps: Deps,
+	text: string,
+	authorName: string,
+): Promise<ConversationResult> {
+	if (!env.DEEPSEEK_API_KEY) return { ok: false, text: TEXT.notConfigured };
+	try {
+		const limit = Number(env.DAILY_AI_LIMIT) || 0;
+		if (!(await deps.store.takeDailyCall(utcDay(deps.now()), limit))) return { ok: false, text: TEXT.tired };
+		const result = await deps.translate(Array.from(text).slice(0, MAX_TRANSLATE_CHARS).join(""));
+		console.log(`Celestia translation: from=${result.from ?? "?"} chars=${text.length}`);
+		return { ok: true, reply: truncate(formatTranslation(result, authorName)), sources: [] };
+	} catch (error) {
+		console.error("Celestia translation failed:", (error as Error).message);
+		return { ok: false, text: TEXT.lagged };
+	}
+}
+
 /** Runs after the deferred response: the visible answer, or an error in the caller's ephemeral reply. */
 async function finish(deps: Deps, token: string, work: () => Promise<void>): Promise<void> {
 	try {
@@ -402,6 +426,22 @@ function handleCommand(interaction: Interaction, env: CelestiaEnv, deps: Deps): 
 						message: text,
 						mode: "normal",
 					});
+					if (!result.ok) return deps.discord.editOriginal(interaction.token, result.text);
+					await deps.discord.createMessage(target.channel_id, result.reply, target.id);
+					await deps.discord.deleteOriginal(interaction.token);
+				}),
+			);
+			return deferred(true);
+		}
+
+		case COMMAND.translateMessage: {
+			if (data.type !== CommandType.MESSAGE || !data.target_id) return message(TEXT.unknown, true);
+			const target = data.resolved?.messages?.[data.target_id];
+			const text = target?.content.trim();
+			if (!target || !text) return message(TEXT.unreadable, true);
+			deps.defer(
+				finish(deps, interaction.token, async () => {
+					const result = await translateMessage(env, deps, text, displayName(target.author));
 					if (!result.ok) return deps.discord.editOriginal(interaction.token, result.text);
 					await deps.discord.createMessage(target.channel_id, result.reply, target.id);
 					await deps.discord.deleteOriginal(interaction.token);

@@ -3,7 +3,8 @@ import { MAX_ONLINE, type OnlineMember, type Person } from "./context";
 import { describeWhere, type ReplyMode, type ReplyTarget } from "./deepseek";
 import { MAX_PEOPLE } from "./lore";
 import type { CelestiaEnv } from "./env";
-import { converse, type Deps } from "./interactions";
+import { converse, translateMessage, type Deps } from "./interactions";
+import { isTranslateRequest } from "./translate";
 
 /**
  * POST /relay: used by the Gateway process (bots/celestia-gateway), which reads ordinary
@@ -150,18 +151,23 @@ export async function handleRelay(request: Request, env: CelestiaEnv, deps: Deps
 	const relay = parse(body);
 	if (!relay) return json({ error: "invalid_request" }, 400);
 
-	const result = await converse(env, deps, {
-		scopeId: relay.guildId ?? "dm",
-		userId: relay.userId,
-		userName: relay.userName,
-		where: describeWhere(relay.guildId, relay.guildName),
-		message: relay.message,
-		mode: relay.mode ?? "normal",
-		replyTo: relay.replyTo,
-		guildId: relay.guildId ?? null,
-		people: relay.people,
-		online: relay.online,
-	});
+	// "Celestia chan~ translate" as a reply: translate the replied-to message instead of chatting.
+	const translate = relay.replyTo && relay.mode !== "styleRewrite" && isTranslateRequest(relay.message);
+	const result =
+		translate && relay.replyTo
+			? await translateMessage(env, deps, relay.replyTo.content, relay.replyTo.fromCelestia ? "Celestia" : relay.replyTo.authorName)
+			: await converse(env, deps, {
+					scopeId: relay.guildId ?? "dm",
+					userId: relay.userId,
+					userName: relay.userName,
+					where: describeWhere(relay.guildId, relay.guildName),
+					message: relay.message,
+					mode: relay.mode ?? "normal",
+					replyTo: relay.replyTo,
+					guildId: relay.guildId ?? null,
+					people: relay.people,
+					online: relay.online,
+				});
 	const response: RelayResponse = result.ok ? { reply: result.reply } : { error: "unavailable", text: result.text };
 	return json(response);
 }

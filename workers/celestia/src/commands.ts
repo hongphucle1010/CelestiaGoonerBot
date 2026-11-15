@@ -9,6 +9,7 @@ export const COMMAND = {
 	ask: "celestia",
 	call: "celestiacall",
 	askAboutMessage: "Ask Celestia",
+	translateMessage: "Translate to English",
 	lore: "lore",
 	wiki: "wiki",
 	card: "card",
@@ -150,6 +151,8 @@ export const COMMAND_DEFINITIONS = [
 	},
 	// Right-click a message > Apps > Ask Celestia: she replies to that message.
 	{ type: 3, name: COMMAND.askAboutMessage },
+	// Right-click a message > Apps > Translate to English: she replies with the translation.
+	{ type: 3, name: COMMAND.translateMessage },
 	{
 		type: 1,
 		name: COMMAND.lore,
