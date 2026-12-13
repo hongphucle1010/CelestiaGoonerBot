@@ -4,7 +4,7 @@ import { describeWhere, type ReplyMode, type ReplyTarget } from "./deepseek";
 import { MAX_PEOPLE } from "./lore";
 import type { CelestiaEnv } from "./env";
 import { converse, translateMessage, type Deps } from "./interactions";
-import { isTranslateRequest } from "./translate";
+import { inlineTranslateText, isTranslateRequest, MAX_TRANSLATE_CHARS } from "./translate";
 
 /**
  * POST /relay: used by the Gateway process (bots/celestia-gateway), which reads ordinary
@@ -16,7 +16,8 @@ import { isTranslateRequest } from "./translate";
 const SNOWFLAKE = /^\d{17,20}$/;
 const BEARER = "Bearer ";
 const MAX_NAME_LENGTH = 100;
-const MAX_CONTEXT_LENGTH = 1000;
+/** The replied-to message, whole: Discord allows up to 4000 characters with Nitro. */
+const MAX_CONTEXT_LENGTH = 4000;
 const encoder = new TextEncoder();
 
 interface RelayRequest {
@@ -127,7 +128,8 @@ function parse(body: unknown): RelayRequest | null {
 		guildName: b.guildName as string | undefined,
 		userId: b.userId,
 		userName: b.userName.trim(),
-		message: clip(b.message, MAX_PROMPT_LENGTH),
+		// Long enough for text to translate inline; chat is clipped to MAX_PROMPT_LENGTH below.
+		message: clip(b.message, MAX_TRANSLATE_CHARS),
 		mode,
 		replyTo,
 		people: parsePeople(b.people),
@@ -151,17 +153,21 @@ export async function handleRelay(request: Request, env: CelestiaEnv, deps: Deps
 	const relay = parse(body);
 	if (!relay) return json({ error: "invalid_request" }, 400);
 
-	// "Celestia chan~ translate" as a reply: translate the replied-to message instead of chatting.
-	const translate = relay.replyTo && relay.mode !== "styleRewrite" && isTranslateRequest(relay.message);
-	const result =
-		translate && relay.replyTo
-			? await translateMessage(env, deps, relay.replyTo.content, relay.replyTo.fromCelestia ? "Celestia" : relay.replyTo.authorName)
+	// "Celestia chan~ translate" as a reply translates the replied-to message; text plus
+	// "translate this @Celestia" in one message translates that text. Otherwise she chats.
+	const canTranslate = relay.mode !== "styleRewrite";
+	const replied = canTranslate && relay.replyTo && isTranslateRequest(relay.message) ? relay.replyTo : null;
+	const inline = canTranslate && !replied ? inlineTranslateText(relay.message) : null;
+	const result = replied
+		? await translateMessage(env, deps, replied.content, replied.fromCelestia ? "Celestia" : replied.authorName)
+		: inline
+			? await translateMessage(env, deps, inline, relay.userName)
 			: await converse(env, deps, {
 					scopeId: relay.guildId ?? "dm",
 					userId: relay.userId,
 					userName: relay.userName,
 					where: describeWhere(relay.guildId, relay.guildName),
-					message: relay.message,
+					message: clip(relay.message, MAX_PROMPT_LENGTH),
 					mode: relay.mode ?? "normal",
 					replyTo: relay.replyTo,
 					guildId: relay.guildId ?? null,

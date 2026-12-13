@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DiscordRest, NO_MENTIONS } from "../src/discord";
+import { DiscordRest, MAX_MESSAGE_PARTS, NO_MENTIONS, splitMessage } from "../src/discord";
 
 type Call = { url: string; init: RequestInit };
 
@@ -70,5 +70,48 @@ describe("DiscordRest", () => {
 	it("works with the runtime's real fetch reference", () => {
 		// Constructing with the global fetch must not bind it to the instance.
 		expect(() => new DiscordRest("1", "t", fetch)).not.toThrow();
+	});
+});
+
+describe("splitMessage", () => {
+	it("keeps a short message whole", () => {
+		expect(splitMessage("hello")).toEqual(["hello"]);
+	});
+
+	it("breaks a long message at a line, and every part fits Discord's limit", () => {
+		const text = `${"a".repeat(1500)}\n${"b".repeat(1500)}`;
+		expect(splitMessage(text)).toEqual(["a".repeat(1500), "b".repeat(1500)]);
+	});
+
+	it("breaks at a space when there is no line break", () => {
+		const parts = splitMessage(`${"word ".repeat(500)}end`);
+		expect(parts.length).toBe(2);
+		expect(parts.every((p) => Array.from(p).length <= 2000)).toBe(true);
+		expect(parts.join(" ")).toBe(`${"word ".repeat(500)}end`.replace(/\s+/g, " "));
+	});
+
+	it("cuts hard inside a long word, counting emojis as one character", () => {
+		const parts = splitMessage("😀".repeat(2500));
+		expect(parts.map((p) => Array.from(p).length)).toEqual([2000, 500]);
+	});
+
+	it("stops at four messages and marks the cut", () => {
+		const parts = splitMessage("x".repeat(9000));
+		expect(parts.length).toBe(MAX_MESSAGE_PARTS);
+		expect(parts[3].endsWith("…")).toBe(true);
+		expect(Array.from(parts[3]).length).toBe(2000);
+	});
+});
+
+describe("createMessage with long text", () => {
+	it("posts several messages and only the first replies to the target", async () => {
+		const calls: Call[] = [];
+		const rest = new DiscordRest("100000000000000001", "bot-secret", strictFetch(calls, 200));
+		await rest.createMessage("400000000000000001", `${"a".repeat(1500)}\n${"b".repeat(1500)}`, "400000000000000009");
+
+		const bodies = calls.map((c) => JSON.parse(String(c.init.body)) as Record<string, unknown>);
+		expect(bodies.map((b) => (b.content as string).length)).toEqual([1500, 1500]);
+		expect(bodies[0].message_reference).toEqual({ message_id: "400000000000000009", fail_if_not_exists: false });
+		expect(bodies[1].message_reference).toBeUndefined();
 	});
 });

@@ -5,9 +5,11 @@
  */
 import { ENDPOINT } from "./deepseek";
 
-const TIMEOUT_MS = 15_000;
-/** Enough output for a full 2000-character Discord message. */
-const MAX_TOKENS = 1500;
+/** Under the 30-second waitUntil window of the right-click command, and the Gateway's 30 s. */
+const TIMEOUT_MS = 25_000;
+/** Enough output for a 4,000-character message, even from Chinese or Japanese. */
+const MAX_TOKENS = 3000;
+/** Discord's own limit for one message (with Nitro); longer text is cut. */
 export const MAX_TRANSLATE_CHARS = 4000;
 
 const TRANSLATOR_PROMPT = [
@@ -37,6 +39,23 @@ export function isTranslateRequest(message: string): boolean {
 		.replace(/\s+/g, " ")
 		.trim();
 	return text.length > 0 && text.length <= 60 && ASK.test(text);
+}
+
+/**
+ * The text to translate when a message carries both the text and the request, e.g.
+ * "<text>\nTranslate this @Celestia", "@Celestia dịch giúp\n<text>" or "translate: <text>".
+ * The request must be the whole first or last line (or come before a colon), so a chat
+ * message that merely mentions translating is not mistaken for one. Null otherwise.
+ */
+export function inlineTranslateText(message: string): string | null {
+	const lines = message.trim().split(/\r?\n/);
+	if (lines.length >= 2) {
+		if (isTranslateRequest(lines[0])) return lines.slice(1).join("\n").trim() || null;
+		if (isTranslateRequest(lines[lines.length - 1])) return lines.slice(0, -1).join("\n").trim() || null;
+	}
+	const colon = /^([^\n:：]{1,60})[:：]\s*([\s\S]+)$/.exec(message.trim());
+	if (colon && isTranslateRequest(colon[1])) return colon[2].trim() || null;
+	return null;
 }
 
 export interface Translation {

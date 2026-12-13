@@ -4,6 +4,8 @@ const DISCORD_API = "https://discord.com/api/v10";
 const USER_AGENT = "DiscordBot (https://github.com/hongphucle1010/LuckyPear04_SuperApp, 0.1.0)";
 
 const MAX_CONTENT_LENGTH = 2000;
+/** A long answer is posted as at most this many messages (about 8,000 characters). */
+export const MAX_MESSAGE_PARTS = 4;
 export const EPHEMERAL = 1 << 6;
 
 export const InteractionType = { PING: 1, APPLICATION_COMMAND: 2, AUTOCOMPLETE: 4 } as const;
@@ -77,6 +79,27 @@ export function truncate(text: string, limit = MAX_CONTENT_LENGTH): string {
 	return chars.length <= limit ? text : chars.slice(0, limit - 1).join("") + "…";
 }
 
+/**
+ * Splits text into Discord-sized messages, preferring to break at a line, then at a space.
+ * Counts code points, as Discord does. Past `maxParts` the last part is cut with "…".
+ */
+export function splitMessage(text: string, limit = MAX_CONTENT_LENGTH, maxParts = MAX_MESSAGE_PARTS): string[] {
+	const parts: string[] = [];
+	let rest = Array.from(text.trim());
+	while (rest.length > limit && parts.length < maxParts - 1) {
+		const window = rest.slice(0, limit);
+		const newline = window.lastIndexOf("\n");
+		const space = window.lastIndexOf(" ");
+		// Break at a line or a space in the second half of the window; otherwise cut hard.
+		const cut = newline >= limit / 2 ? newline : space >= limit / 2 ? space : limit;
+		parts.push(rest.slice(0, cut).join("").trimEnd());
+		rest = rest.slice(cut);
+		while (rest.length && /\s/.test(rest[0])) rest = rest.slice(1);
+	}
+	if (rest.length) parts.push(truncate(rest.join(""), limit));
+	return parts;
+}
+
 /** Thin REST client; `fetchFn` is injectable for tests. Throws on any non-2xx response. */
 export class DiscordRest {
 	constructor(
@@ -97,20 +120,26 @@ export class DiscordRest {
 		return this.call("DELETE", this.originalPath(interactionToken));
 	}
 
-	/** Posts as the bot, optionally as a reply. Needs the bot's Send Messages permission. */
-	createMessage(channelId: string, content: string, replyToMessageId?: string): Promise<void> {
-		return this.call(
-			"POST",
-			`/channels/${encodeURIComponent(channelId)}/messages`,
-			{
-				content: truncate(content),
-				allowed_mentions: NO_MENTIONS,
-				...(replyToMessageId
-					? { message_reference: { message_id: replyToMessageId, fail_if_not_exists: false } }
-					: {}),
-			},
-			true,
-		);
+	/**
+	 * Posts as the bot, optionally as a reply. Needs the bot's Send Messages permission.
+	 * Text over 2000 characters goes out as several messages; only the first is the reply.
+	 */
+	async createMessage(channelId: string, content: string, replyToMessageId?: string): Promise<void> {
+		const parts = splitMessage(content);
+		for (const [index, part] of parts.entries()) {
+			await this.call(
+				"POST",
+				`/channels/${encodeURIComponent(channelId)}/messages`,
+				{
+					content: part,
+					allowed_mentions: NO_MENTIONS,
+					...(replyToMessageId && index === 0
+						? { message_reference: { message_id: replyToMessageId, fail_if_not_exists: false } }
+						: {}),
+				},
+				true,
+			);
+		}
 	}
 
 	private originalPath(interactionToken: string): string {

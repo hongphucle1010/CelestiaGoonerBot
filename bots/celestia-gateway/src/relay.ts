@@ -2,7 +2,8 @@ import type { OnlinePayload, PersonPayload } from "./presence.ts";
 
 /** Asks the Celestia Worker (POST /relay) for a reply. The Worker holds the AI key and history. */
 
-const TIMEOUT_MS = 25_000;
+/** Above the Worker's 25-second translation timeout, so a long translation can finish. */
+const TIMEOUT_MS = 30_000;
 export const LAGGED = "Ara... my brain lagged. Try that again in a sec.";
 
 export interface RelayConfig {

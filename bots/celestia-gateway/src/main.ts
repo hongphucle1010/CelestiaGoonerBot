@@ -2,10 +2,11 @@ import { ActivityType, Client, Events, GatewayIntentBits, type GuildMember, type
 import { loadConfig, type Config } from "./config.ts";
 import { onlineNow, peopleInvolved, type MemberInfo, type Status } from "./presence.ts";
 import { askCelestia, type ReplyContext } from "./relay.ts";
+import { splitMessage } from "./split.ts";
 import { decide, PendingSummons, typoWarning } from "./triggers.ts";
 
-const MAX_LENGTH = 2000;
-const MAX_CONTEXT_LENGTH = 1000;
+/** The replied-to message, whole: Discord allows up to 4000 characters with Nitro. */
+const MAX_CONTEXT_LENGTH = 4000;
 const PRUNE_EVERY_MS = 10 * 60 * 1000;
 
 const BASE_INTENTS = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent];
@@ -31,14 +32,20 @@ let client: Client | null = null;
 
 function withWarning(text: string, typoedName: string | null): string {
 	const warning = typoWarning(typoedName);
-	const full = warning ? `${warning}\n${text}` : text;
-	const chars = Array.from(full);
-	return chars.length <= MAX_LENGTH ? full : chars.slice(0, MAX_LENGTH - 1).join("") + "…";
+	return warning ? `${warning}\n${text}` : text;
 }
 
-/** Replies to the caller (that one ping is fine); text from the AI never pings anyone else. */
-function reply(message: Message, content: string) {
-	return message.reply({ content, allowedMentions: { parse: [], repliedUser: true } });
+/**
+ * Replies to the caller (that one ping is fine); text from the AI never pings anyone else.
+ * A long answer (a translation, say) continues in up to 3 more messages in the channel.
+ */
+async function reply(message: Message, content: string): Promise<void> {
+	const [first, ...rest] = splitMessage(content);
+	await message.reply({ content: first, allowedMentions: { parse: [], repliedUser: true } });
+	for (const part of rest) {
+		if (!message.channel.isSendable()) return;
+		await message.channel.send({ content: part, allowedMentions: { parse: [] } });
+	}
 }
 
 /** The message this one replies to, if any; discord.js usually has it from the payload. */

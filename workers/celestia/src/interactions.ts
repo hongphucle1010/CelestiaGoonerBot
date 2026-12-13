@@ -310,7 +310,8 @@ export async function translateMessage(
 		if (!(await deps.store.takeDailyCall(utcDay(deps.now()), limit))) return { ok: false, text: TEXT.tired };
 		const result = await deps.translate(Array.from(text).slice(0, MAX_TRANSLATE_CHARS).join(""));
 		console.log(`Celestia translation: from=${result.from ?? "?"} chars=${text.length}`);
-		return { ok: true, reply: truncate(formatTranslation(result, authorName)), sources: [] };
+		// Not truncated: the Gateway and createMessage split long translations into several messages.
+		return { ok: true, reply: formatTranslation(result, authorName), sources: [] };
 	} catch (error) {
 		console.error("Celestia translation failed:", (error as Error).message);
 		return { ok: false, text: TEXT.lagged };
