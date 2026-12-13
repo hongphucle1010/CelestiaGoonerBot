@@ -2,7 +2,7 @@
 # Discord Developer Portal > your application > General Information.
 DISCORD_APPLICATION_ID=
 DISCORD_PUBLIC_KEY=
-# Discord Developer Portal > your application > Bot. Same bot as workers/entertainment-bot.
+# Discord Developer Portal > your application > Bot.
 DISCORD_BOT_TOKEN=
 # Optional: register commands on one server only (they update instantly there).
 DISCORD_GUILD_ID=
