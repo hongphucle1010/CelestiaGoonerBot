@@ -51,4 +51,4 @@ Boundaries (both phases):
 - Message text read in M1b is untrusted input, relevant once AI replies are added.
 - Connecting to Discord needs a Discord application and a bot token, which the user
   creates.
-- ADR 0002 still holds for the finance side (Workers, Supabase).
+- ADR 0002 (finance stack) was removed in the 2026-12-13 reset; see git history.
