@@ -1,8 +1,10 @@
 # 0003. Entertainment bot: send first through REST, read later through the Gateway
 
-Status: the sending half is in use (`workers/entertainment-bot/`). The reading half was
-replaced on 2026-11-05 by Celestia's Gateway relay (ADR 0005); `bots/entertainment/` was
-never kept.
+Status: retired. The reading half was replaced on 2026-11-05 by Celestia's Gateway relay
+(ADR 0005); `bots/entertainment/` was never kept. The sending half
+(`workers/entertainment-bot/`) was never deployed and was retired and deleted on
+2026-12-13, because `/celestiacall` already posts as the bot. It remains in git history
+(last in commit 9aa8812).
 
 ## Context
 

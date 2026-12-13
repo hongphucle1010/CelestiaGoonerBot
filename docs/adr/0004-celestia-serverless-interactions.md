@@ -37,7 +37,7 @@ answer with no open connection.
 - The persona's general part is in code. The server-specific part (members' nicknames and
   inside jokes) is the `CELESTIA_SERVER_CONTEXT` secret, so real people's details stay out
   of the repo.
-- Separate from `workers/entertainment-bot` (the owner's send UI): only Celestia holds the
+- Separate from `workers/entertainment-bot` (the owner's send UI, retired 2026-12-13): only Celestia holds the
   DeepSeek key, and each can be deployed or broken independently. Both use the same
   Discord application and bot token.
 
