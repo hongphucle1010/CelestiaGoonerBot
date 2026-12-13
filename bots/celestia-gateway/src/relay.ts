@@ -1,4 +1,5 @@
 import type { OnlinePayload, PersonPayload } from "./presence.ts";
+import type { RecentPayload } from "./recent.ts";
 
 /** Asks the Celestia Worker (POST /relay) for a reply. The Worker holds the AI key and history. */
 
@@ -26,6 +27,8 @@ export interface RelayPayload {
 	userName: string;
 	message: string;
 	replyTo?: ReplyContext;
+	/** Recent chat in the channel, oldest first (context only). */
+	recent?: RecentPayload[];
 	people?: PersonPayload[];
 	online?: OnlinePayload[];
 }

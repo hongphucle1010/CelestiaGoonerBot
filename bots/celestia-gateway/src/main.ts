@@ -2,6 +2,7 @@ import { ActivityType, Client, Events, GatewayIntentBits, type GuildMember, type
 import { loadConfig, type Config } from "./config.ts";
 import { onlineNow, peopleInvolved, type MemberInfo, type Status } from "./presence.ts";
 import { askCelestia, type ReplyContext } from "./relay.ts";
+import { recentChat, RECENT_LIMIT, type RecentPayload } from "./recent.ts";
 import { splitMessage } from "./split.ts";
 import { decide, PendingSummons, typoWarning } from "./triggers.ts";
 
@@ -68,6 +69,28 @@ function replyContext(referenced: Message | null, botId: string): ReplyContext |
 	};
 }
 
+/**
+ * The channel's recent messages before this one (one API call; needs Read Message History).
+ * Any failure just means no recent context: it must never stop the reply.
+ */
+async function recentContext(message: Message, botId: string, referenced: Message | null): Promise<RecentPayload[]> {
+	try {
+		const fetched = await message.channel.messages.fetch({ limit: RECENT_LIMIT, before: message.id });
+		const messages = [...fetched.values()].map((m) => ({
+			id: m.id,
+			authorId: m.author.id,
+			authorName: m.member?.displayName ?? m.author.displayName,
+			isBot: m.author.bot,
+			content: m.content,
+			createdAt: m.createdTimestamp,
+		}));
+		return recentChat(messages, { botId, now: Date.now(), excludeIds: new Set(referenced ? [referenced.id] : []) });
+	} catch (error) {
+		log(`Could not read recent messages in channel ${message.channelId}: ${(error as Error).message}`);
+		return [];
+	}
+}
+
 /** discord.js member (or bare user) to the plain shape presence.ts works with. */
 function memberInfo(member: GuildMember | null | undefined, user: User): MemberInfo {
 	const presence = member?.presence;
@@ -114,6 +137,7 @@ async function onMessage(message: Message): Promise<void> {
 			.filter((presence) => presence.member)
 			.map((presence) => memberInfo(presence.member, presence.member!.user));
 
+		const recent = await recentContext(message, botId, referenced);
 		const text = await askCelestia(
 			{ url: config.relayUrl, token: config.relayToken },
 			{
@@ -123,12 +147,13 @@ async function onMessage(message: Message): Promise<void> {
 				userName: message.member?.displayName ?? message.author.displayName,
 				message: action.content,
 				replyTo: replyContext(referenced, botId),
+				recent,
 				people: peopleInvolved(memberInfo(message.member, message.author), mentioned, repliedAuthor),
 				online: onlineNow(everyone),
 			},
 		);
 		await reply(message, withWarning(text, action.typoedName));
-		log(`Answered a message in channel ${message.channelId}.`);
+		log(`Answered a message in channel ${message.channelId} (${recent.length} recent messages as context).`);
 	} catch (error) {
 		log(`Failed to answer in channel ${message.channelId}: ${(error as Error).message}`);
 	}

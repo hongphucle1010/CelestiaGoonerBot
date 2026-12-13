@@ -116,3 +116,32 @@ describe("POST /relay", () => {
 		expect(generate.mock.calls[0][0].where).toBe("a direct message");
 	});
 });
+
+describe("POST /relay with recent chat", () => {
+	const recent = [
+		{ authorName: "Minh", fromCelestia: false, content: "Lawine is broken", minutesAgo: 6 },
+		{ authorName: "CelestiaGooner", fromCelestia: true, content: "skill issue", minutesAgo: 5 },
+		{ authorName: "DaeKo", fromCelestia: false, content: "nah Bai Mo is worse", minutesAgo: 1 },
+	];
+
+	it("passes recent chat to the model, oldest first", async () => {
+		const { generate } = await relay({ ...valid, message: "who's right?", recent });
+		expect(generate.mock.calls[0][0].recent).toEqual(recent);
+	});
+
+	it("drops malformed entries and keeps the newest within the limits", async () => {
+		const many = Array.from({ length: 20 }, (_, i) => ({ authorName: `u${i}`, fromCelestia: false, content: "x".repeat(400), minutesAgo: 1 }));
+		const bad = [{ authorName: "", fromCelestia: false, content: "a", minutesAgo: 1 }, { authorName: "A", content: "b", minutesAgo: 1 }, { authorName: "A", fromCelestia: false, content: "c", minutesAgo: 999 }, "nope"];
+		const { generate } = await relay({ ...valid, recent: [...bad, ...many] });
+		const got = generate.mock.calls[0][0].recent ?? [];
+		expect(got.every((m) => m.content.length === 300)).toBe(true);
+		expect(got.length).toBe(6); // 2000 characters / 300
+		expect(got.at(-1)?.authorName).toBe("u19");
+	});
+
+	it("still answers without recent chat", async () => {
+		const { response, generate } = await relay({ ...valid, recent: "not a list" });
+		expect(response.status).toBe(200);
+		expect(generate.mock.calls[0][0].recent).toBeUndefined();
+	});
+});

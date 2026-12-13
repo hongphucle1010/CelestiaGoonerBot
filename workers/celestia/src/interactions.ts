@@ -5,6 +5,7 @@ import {
 	parseReasoning,
 	type ReplyMode,
 	type ReplyRequest,
+	type RecentMessage,
 	type ReplyTarget,
 	type Tier,
 } from "./deepseek";
@@ -161,6 +162,8 @@ export interface Conversation {
 	mode: ReplyMode;
 	/** Context only: not stored in history. */
 	replyTo?: ReplyTarget;
+	/** Recent channel chat from the Gateway; context only, not stored in history. */
+	recent?: RecentMessage[];
 	guildId?: string | null;
 	/** The caller's own name when `userName` names someone else (Ask Celestia). */
 	callerName?: string;
@@ -263,6 +266,7 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 			where: conversation.where,
 			mode: conversation.mode,
 			replyTo: conversation.replyTo,
+			recent: conversation.recent,
 			context,
 			emotes: emojiInstructions(emojis),
 			knowledge: knowledgeContext(excerpts),

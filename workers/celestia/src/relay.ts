@@ -1,6 +1,6 @@
 import { MAX_PROMPT_LENGTH } from "./commands";
 import { MAX_ONLINE, type OnlineMember, type Person } from "./context";
-import { describeWhere, type ReplyMode, type ReplyTarget } from "./deepseek";
+import { describeWhere, type RecentMessage, type ReplyMode, type ReplyTarget } from "./deepseek";
 import { MAX_PEOPLE } from "./lore";
 import type { CelestiaEnv } from "./env";
 import { converse, translateMessage, type Deps } from "./interactions";
@@ -29,6 +29,8 @@ interface RelayRequest {
 	mode?: ReplyMode;
 	/** The message the caller replied to, if any (context for the model). */
 	replyTo?: ReplyTarget;
+	/** Recent chat in the channel, oldest first (context only). */
+	recent?: RecentMessage[];
 	/** People involved (caller, mentioned, replied-to) with roles and presence. */
 	people?: Person[];
 	/** Members online right now. */
@@ -64,6 +66,31 @@ function parsePeople(value: unknown): Person[] | undefined {
 		});
 	}
 	return people;
+}
+
+/** Same limits as the Gateway (bots/celestia-gateway/src/recent.ts), enforced again here. */
+const MAX_RECENT = 15;
+const MAX_RECENT_MESSAGE_CHARS = 300;
+const MAX_RECENT_CHARS = 2000;
+
+/** Lenient like parsePeople; keeps the newest messages within the character budget. */
+function parseRecent(value: unknown): RecentMessage[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const recent: RecentMessage[] = [];
+	let total = 0;
+	for (const item of value.slice(-MAX_RECENT).reverse()) {
+		if (typeof item !== "object" || item === null) continue;
+		const v = item as Record<string, unknown>;
+		const authorName = shortString(v.authorName, MAX_NAME_LENGTH);
+		const content = shortString(v.content, MAX_RECENT_MESSAGE_CHARS);
+		const minutesAgo = v.minutesAgo;
+		if (!authorName || !content || typeof v.fromCelestia !== "boolean") continue;
+		if (typeof minutesAgo !== "number" || !Number.isInteger(minutesAgo) || minutesAgo < 0 || minutesAgo > 60) continue;
+		total += Array.from(content).length;
+		if (total > MAX_RECENT_CHARS) break;
+		recent.push({ authorName, fromCelestia: v.fromCelestia, content, minutesAgo });
+	}
+	return recent.reverse();
 }
 
 function parseOnline(value: unknown): OnlineMember[] | undefined {
@@ -132,6 +159,7 @@ function parse(body: unknown): RelayRequest | null {
 		message: clip(b.message, MAX_TRANSLATE_CHARS),
 		mode,
 		replyTo,
+		recent: parseRecent(b.recent),
 		people: parsePeople(b.people),
 		online: parseOnline(b.online),
 	};
@@ -170,6 +198,7 @@ export async function handleRelay(request: Request, env: CelestiaEnv, deps: Deps
 					message: clip(relay.message, MAX_PROMPT_LENGTH),
 					mode: relay.mode ?? "normal",
 					replyTo: relay.replyTo,
+					recent: relay.recent,
 					guildId: relay.guildId ?? null,
 					people: relay.people,
 					online: relay.online,
