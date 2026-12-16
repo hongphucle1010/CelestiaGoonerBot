@@ -42,9 +42,10 @@ export const DEFAULT_SETTINGS: Omit<SpontaneousSettings, "channels"> = {
 	lookGapMs: 5 * MINUTE,
 	maxLooksPerDay: 15,
 	maxRepliesPerDay: 6,
-	reactChance: 0.08,
-	reactGapMs: 10 * MINUTE,
-	maxReactionsPerDay: 20,
+	// Reactions are cheap and quiet (no message, no AI), so they can be frequent.
+	reactChance: 0.25,
+	reactGapMs: 3 * MINUTE,
+	maxReactionsPerDay: 60,
 	pauseMs: 3 * 60 * MINUTE,
 };
 
@@ -204,7 +205,13 @@ export class Spontaneity {
 	}
 }
 
-/** SPONTANEOUS_CHANNELS (comma-separated channel IDs) and SPONTANEOUS_CHANCE from the environment. */
+/** A number from 0 to 1, or the fallback when it is missing or out of range. */
+function fraction(value: string | undefined, fallback: number): number {
+	const n = Number(value);
+	return value?.trim() && Number.isFinite(n) && n >= 0 && n <= 1 ? n : fallback;
+}
+
+/** SPONTANEOUS_CHANNELS (comma-separated channel IDs), SPONTANEOUS_CHANCE and SPONTANEOUS_REACT_CHANCE. */
 export function loadSpontaneousSettings(env: Record<string, string | undefined>): SpontaneousSettings {
 	const channels = new Set(
 		(env.SPONTANEOUS_CHANNELS ?? "")
@@ -212,10 +219,10 @@ export function loadSpontaneousSettings(env: Record<string, string | undefined>)
 			.map((id) => id.trim())
 			.filter((id) => /^\d{17,20}$/.test(id)),
 	);
-	const chance = Number(env.SPONTANEOUS_CHANCE);
 	return {
 		...DEFAULT_SETTINGS,
 		channels,
-		chance: Number.isFinite(chance) && chance >= 0 && chance <= 1 && env.SPONTANEOUS_CHANCE?.trim() ? chance : DEFAULT_SETTINGS.chance,
+		chance: fraction(env.SPONTANEOUS_CHANCE, DEFAULT_SETTINGS.chance),
+		reactChance: fraction(env.SPONTANEOUS_REACT_CHANCE, DEFAULT_SETTINGS.reactChance),
 	};
 }

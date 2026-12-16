@@ -117,9 +117,10 @@ describe("Spontaneity", () => {
 		expect(s.observe(CH, "a", "lmao", false).reaction).toBe("celestia_laugh");
 		advance(1_000);
 		expect(s.observe(CH, "b", "lmao", false).reaction).toBeNull();
-		advance(10 * MIN);
+		advance(3 * MIN);
 		expect(s.observe(CH, "b", "gg", false).reaction).toBe("celestia_hype");
-		expect(setup({}, 0.5).s.observe(CH, "a", "lmao", false).reaction).toBeNull();
+		expect(setup({}, 0.2).s.observe(CH, "a", "lmao", false).reaction).toBe("celestia_laugh"); // 25% chance
+		expect(setup({}, 0.3).s.observe(CH, "a", "lmao", false).reaction).toBeNull();
 	});
 });
 
@@ -130,5 +131,7 @@ describe("loadSpontaneousSettings", () => {
 		expect([...s.channels]).toEqual([CH]);
 		expect(s.chance).toBe(0.2);
 		expect(loadSpontaneousSettings({ SPONTANEOUS_CHANCE: "2" }).chance).toBe(DEFAULT_SETTINGS.chance);
+		expect(loadSpontaneousSettings({ SPONTANEOUS_REACT_CHANCE: "0.5" }).reactChance).toBe(0.5);
+		expect(loadSpontaneousSettings({ SPONTANEOUS_REACT_CHANCE: "" }).reactChance).toBe(DEFAULT_SETTINGS.reactChance);
 	});
 });
