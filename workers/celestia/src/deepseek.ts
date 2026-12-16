@@ -18,7 +18,8 @@ export function parseReasoning(value: string | undefined): Reasoning {
 }
 
 /** normal: answer the caller. styleRewrite: say the caller's line in Celestia's voice. */
-export type ReplyMode = "normal" | "styleRewrite" | "wiki";
+/** "spontaneous": nobody called her; she may chime in or answer exactly PASS. */
+export type ReplyMode = "normal" | "styleRewrite" | "wiki" | "spontaneous";
 
 export interface Turn {
 	role: "user" | "assistant";
@@ -141,6 +142,13 @@ export function formatUserPrompt(
 					"Avoid repeating your common opening patterns; vary cadence and word choice.",
 					...styleVariation(random),
 				]
+			: mode === "spontaneous"
+			? [
+					"Nobody called you: you are reading the chat below as one of the members.",
+					"If you can add something short, natural and fun (or useful) to what people are talking about right now, write one message of at most 2 short sentences, to the room.",
+					"Do not greet, do not announce yourself, do not ask whether you may join, and do not repeat what someone said.",
+					"If you have nothing good to add, or a joke would hurt (someone is upset or it is serious), reply with exactly PASS.",
+				]
 			: tier === "smart"
 			? [
 					"This message needs a correct, thoughtful answer (game facts, explanation or reasoning).",
@@ -164,7 +172,7 @@ export function formatUserPrompt(
 					),
 				]
 			: []),
-		`User: ${userName}`,
+		...(mode === "spontaneous" ? [`Latest message, from ${userName}: ${message}`] : [`User: ${userName}`]),
 		...(replyTo
 			? [
 					replyTo.fromCelestia
@@ -172,7 +180,7 @@ export function formatUserPrompt(
 						: `Replying to ${replyTo.authorName}'s message: ${replyTo.content}`,
 				]
 			: []),
-		`Message: ${message}`,
+		...(mode === "spontaneous" ? [] : [`Message: ${message}`]),
 	].join("\n");
 }
 

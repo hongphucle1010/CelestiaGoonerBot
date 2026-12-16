@@ -301,6 +301,54 @@ export async function converse(env: CelestiaEnv, deps: Deps, conversation: Conve
 	}
 }
 
+/** What chimeIn() decided: a message to post, or nothing (PASS, a cap, or any failure). */
+export type ChimeResult = { reply: string } | { pass: true; why: string };
+
+/** True when the model chose not to speak ("PASS", maybe with punctuation or quotes). */
+export function isPass(answer: string): boolean {
+	return /^\W*pass\W*$/i.test(answer.trim()) || /^\W*pass\b/i.test(answer.trim().split("\n")[0] ?? "");
+}
+
+/**
+ * Celestia chimes in uninvited (Gateway only): one DeepSeek call that either writes a short
+ * message for the room or says PASS. Own daily caps, separate from DAILY_AI_LIMIT; nothing
+ * is stored in history (she was not talking with anyone). Never throws, never posts errors.
+ */
+export async function chimeIn(env: CelestiaEnv, deps: Deps, conversation: Conversation): Promise<ChimeResult> {
+	if (!env.DEEPSEEK_API_KEY) return { pass: true, why: "not configured" };
+	if (!conversation.recent?.length) return { pass: true, why: "no recent chat" };
+	try {
+		const day = utcDay(deps.now());
+		const looks = Number(env.SPONTANEOUS_DAILY_LIMIT) || 0;
+		if (!(await deps.store.takeDailyCall(`${day}:spontaneous`, looks))) return { pass: true, why: "look cap" };
+
+		const [context, emojis] = await Promise.all([liveContext(deps, conversation), deps.emojis()]);
+		const answer = await deps.generate({
+			history: [],
+			message: conversation.message,
+			userName: conversation.userName,
+			where: conversation.where,
+			mode: "spontaneous",
+			recent: conversation.recent,
+			context,
+			emotes: emojiInstructions(emojis),
+			knowledge: null,
+			tier: "chat",
+		});
+		if (isPass(answer)) {
+			console.log("Celestia chime-in: pass");
+			return { pass: true, why: "model passed" };
+		}
+		const replies = Number(env.SPONTANEOUS_REPLY_LIMIT) || 0;
+		if (!(await deps.store.takeDailyCall(`${day}:spontaneous-reply`, replies))) return { pass: true, why: "reply cap" };
+		console.log("Celestia chime-in: spoke");
+		return { reply: truncate(renderEmojis(truncate(answer), emojis)) };
+	} catch (error) {
+		console.error("Celestia chime-in failed:", (error as Error).message);
+		return { pass: true, why: "error" };
+	}
+}
+
 /** Translates one message to English under the daily cap; no history is kept. Never throws. */
 export async function translateMessage(
 	env: CelestiaEnv,

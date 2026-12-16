@@ -26,6 +26,8 @@ export interface RelayPayload {
 	userId: string;
 	userName: string;
 	message: string;
+	/** "spontaneous": she was not called; the Worker answers { reply } or { pass: true }. */
+	mode?: "spontaneous";
 	replyTo?: ReplyContext;
 	/** Recent chat in the channel, oldest first (context only). */
 	recent?: RecentPayload[];
@@ -57,5 +59,33 @@ export async function askCelestia(
 	} catch (error) {
 		console.error(`Relay call failed: ${(error as Error).message}`);
 		return LAGGED;
+	}
+}
+
+/**
+ * Asks whether Celestia wants to chime in. Returns her message, or null for PASS, a cap or
+ * any failure: an uninvited bot must never post an error.
+ */
+export async function askToChimeIn(
+	config: RelayConfig,
+	payload: Omit<RelayPayload, "mode" | "replyTo">,
+	fetchFn: typeof fetch = fetch,
+): Promise<string | null> {
+	try {
+		const response = await fetchFn(config.url, {
+			method: "POST",
+			headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+			body: JSON.stringify({ ...payload, mode: "spontaneous" }),
+			signal: AbortSignal.timeout(TIMEOUT_MS),
+		});
+		if (!response.ok) {
+			console.error(`Relay refused the chime-in: HTTP ${response.status}`);
+			return null;
+		}
+		const body = (await response.json()) as { reply?: unknown };
+		return typeof body.reply === "string" && body.reply.trim() ? body.reply : null;
+	} catch (error) {
+		console.error(`Chime-in call failed: ${(error as Error).message}`);
+		return null;
 	}
 }

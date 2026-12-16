@@ -50,6 +50,8 @@ export function makeEnv(publicKeyHex: string, overrides: Partial<CelestiaEnv> = 
 		SMART_MODEL: "deepseek-v4-pro",
 		SMART_REASONING: "low",
 		SMART_DAILY_LIMIT: "20",
+		SPONTANEOUS_DAILY_LIMIT: "15",
+		SPONTANEOUS_REPLY_LIMIT: "6",
 		...overrides,
 	};
 }

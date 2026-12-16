@@ -1,8 +1,9 @@
 import { ActivityType, Client, Events, GatewayIntentBits, type GuildMember, type Message, type User } from "discord.js";
 import { loadConfig, type Config } from "./config.ts";
 import { onlineNow, peopleInvolved, type MemberInfo, type Status } from "./presence.ts";
-import { askCelestia, type ReplyContext } from "./relay.ts";
+import { askCelestia, askToChimeIn, type ReplyContext } from "./relay.ts";
 import { recentChat, RECENT_LIMIT, type RecentPayload } from "./recent.ts";
+import { isPauseRequest, loadSpontaneousSettings, Spontaneity } from "./spontaneous.ts";
 import { splitMessage } from "./split.ts";
 import { decide, PendingSummons, typoWarning } from "./triggers.ts";
 
@@ -29,7 +30,20 @@ try {
 }
 
 const pending = new PendingSummons();
+const spontaneity = new Spontaneity(loadSpontaneousSettings(process.env));
 let client: Client | null = null;
+/** Her application emojis by name ("celestia_laugh" → "celestia_laugh:123…"), for reactions. */
+let appEmojis = new Map<string, string>();
+const EMOJI_REFRESH_MS = 60 * 60 * 1000;
+
+async function loadAppEmojis(): Promise<void> {
+	try {
+		const emojis = await client?.application?.emojis.fetch();
+		if (emojis) appEmojis = new Map([...emojis.values()].map((e) => [e.name ?? "", `${e.name}:${e.id}`]));
+	} catch (error) {
+		log(`Could not load application emojis: ${(error as Error).message}`);
+	}
+}
 
 function withWarning(text: string, typoedName: string | null): string {
 	const warning = typoWarning(typoedName);
@@ -111,14 +125,61 @@ function memberInfo(member: GuildMember | null | undefined, user: User): MemberI
 	};
 }
 
+/**
+ * Uninvited: a free emoji reaction, and sometimes one look at the chat, where the Worker
+ * writes a short message or passes. Failures are only logged.
+ */
+async function maybeChimeIn(message: Message<true>, botId: string, addressed: boolean): Promise<void> {
+	const decision = spontaneity.observe(message.channelId, message.author.id, message.content, addressed);
+	if (decision.reaction) {
+		const emoji = appEmojis.get(decision.reaction);
+		if (emoji) await message.react(emoji).catch((error: Error) => log(`Reaction failed: ${error.message}`));
+	}
+	if (!decision.look) return;
+
+	const recent = await recentContext(message, botId, null);
+	const text = await askToChimeIn(
+		{ url: config.relayUrl, token: config.relayToken },
+		{
+			guildId: message.guildId,
+			guildName: message.guild.name,
+			userId: message.author.id,
+			userName: message.member?.displayName ?? message.author.displayName,
+			message: message.content.trim() || "(an image or a sticker)",
+			recent,
+			people: peopleInvolved(memberInfo(message.member, message.author), [], null),
+		},
+	);
+	if (!text || !message.channel.isSendable()) {
+		log(`Looked at channel ${message.channelId}: passed.`);
+		return;
+	}
+	await message.channel.send({ content: splitMessage(text)[0], allowedMentions: { parse: [] } });
+	spontaneity.spoke(message.channelId, true);
+	log(`Chimed in on her own in channel ${message.channelId}.`);
+}
+
 async function onMessage(message: Message): Promise<void> {
 	if (message.author.bot || !message.inGuild() || !client?.user) return;
 
 	const botId = client.user.id;
+	// "Celestia, quiet": no chiming in or reactions in this channel for a while. Free, no AI.
+	if (spontaneity.isAllowed(message.channelId) && isPauseRequest(message.content, botId)) {
+		spontaneity.pause(message.channelId);
+		const emoji = appEmojis.get("celestia_worried");
+		if (emoji) await message.react(emoji).catch(() => undefined);
+		log(`Paused chiming in for channel ${message.channelId}.`);
+		return;
+	}
 	// Only look up the replied-to message when the message is a reply at all.
 	const referenced = message.reference ? await referencedMessage(message) : null;
 	const repliedToBot = referenced?.author.id === botId;
 	const action = decide(message.content, botId, pending, `${message.channelId}:${message.author.id}`, repliedToBot);
+	if (spontaneity.enabled) {
+		await maybeChimeIn(message, botId, action.kind !== "none").catch((error: Error) =>
+			log(`Chime-in failed in channel ${message.channelId}: ${error.message}`),
+		);
+	}
 	if (action.kind === "none") return;
 
 	try {
@@ -153,6 +214,7 @@ async function onMessage(message: Message): Promise<void> {
 			},
 		);
 		await reply(message, withWarning(text, action.typoedName));
+		spontaneity.spoke(message.channelId, false);
 		log(`Answered a message in channel ${message.channelId} (${recent.length} recent messages as context).`);
 	} catch (error) {
 		log(`Failed to answer in channel ${message.channelId}: ${(error as Error).message}`);
@@ -161,7 +223,13 @@ async function onMessage(message: Message): Promise<void> {
 
 function createClient(intents: GatewayIntentBits[]): Client {
 	const created = new Client({ intents });
-	created.once(Events.ClientReady, (ready) => log(`Connected as ${ready.user.tag}.`));
+	created.once(Events.ClientReady, (ready) => {
+		log(`Connected as ${ready.user.tag}.`);
+		if (spontaneity.enabled) {
+			log("Chiming in and reactions are on for the configured channels.");
+			void loadAppEmojis();
+		}
+	});
 	created.on(Events.MessageCreate, (message) => void onMessage(message));
 	return created;
 }
@@ -182,6 +250,7 @@ async function start(): Promise<void> {
 }
 
 setInterval(() => pending.prune(), PRUNE_EVERY_MS).unref();
+setInterval(() => void (spontaneity.enabled && loadAppEmojis()), EMOJI_REFRESH_MS).unref();
 
 function shutdown(): void {
 	log("Shutting down.");

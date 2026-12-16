@@ -3,7 +3,7 @@ import { MAX_ONLINE, type OnlineMember, type Person } from "./context";
 import { describeWhere, type RecentMessage, type ReplyMode, type ReplyTarget } from "./deepseek";
 import { MAX_PEOPLE } from "./lore";
 import type { CelestiaEnv } from "./env";
-import { converse, translateMessage, type Deps } from "./interactions";
+import { chimeIn, converse, translateMessage, type Deps } from "./interactions";
 import { inlineTranslateText, isTranslateRequest, MAX_TRANSLATE_CHARS } from "./translate";
 
 /**
@@ -147,7 +147,7 @@ function parse(body: unknown): RelayRequest | null {
 	if (typeof b.userId !== "string" || !SNOWFLAKE.test(b.userId)) return null;
 	if (typeof b.userName !== "string" || !b.userName.trim() || b.userName.length > MAX_NAME_LENGTH) return null;
 	if (typeof b.message !== "string" || !b.message.trim()) return null;
-	if (mode !== "normal" && mode !== "styleRewrite") return null;
+	if (mode !== "normal" && mode !== "styleRewrite" && mode !== "spontaneous") return null;
 	const replyTo = parseReplyTo(b.replyTo);
 	if (replyTo === null) return null;
 	return {
@@ -181,9 +181,26 @@ export async function handleRelay(request: Request, env: CelestiaEnv, deps: Deps
 	const relay = parse(body);
 	if (!relay) return json({ error: "invalid_request" }, 400);
 
+	// Uninvited: either a short message for the room or { pass: true }; never an error text.
+	if (relay.mode === "spontaneous") {
+		const chime = await chimeIn(env, deps, {
+			scopeId: relay.guildId ?? "dm",
+			userId: relay.userId,
+			userName: relay.userName,
+			where: describeWhere(relay.guildId, relay.guildName),
+			message: clip(relay.message, MAX_PROMPT_LENGTH),
+			mode: "spontaneous",
+			recent: relay.recent,
+			guildId: relay.guildId ?? null,
+			people: relay.people,
+			online: relay.online,
+		});
+		return json("reply" in chime ? { reply: chime.reply } : { pass: true });
+	}
+
 	// "Celestia chan~ translate" as a reply translates the replied-to message; text plus
 	// "translate this @Celestia" in one message translates that text. Otherwise she chats.
-	const canTranslate = relay.mode !== "styleRewrite";
+	const canTranslate = relay.mode === "normal" || relay.mode === undefined;
 	const replied = canTranslate && relay.replyTo && isTranslateRequest(relay.message) ? relay.replyTo : null;
 	const inline = canTranslate && !replied ? inlineTranslateText(relay.message) : null;
 	const result = replied

@@ -17,6 +17,10 @@ export interface CelestiaEnv {
 	SMART_REASONING?: string;
 	/** Maximum smart replies per UTC day (part of DAILY_AI_LIMIT); after that, chat answers. */
 	SMART_DAILY_LIMIT?: string;
+	/** Uninvited looks at the chat per UTC day (each one DeepSeek call); 0 turns chiming in off. */
+	SPONTANEOUS_DAILY_LIMIT?: string;
+	/** Uninvited replies actually posted per UTC day. */
+	SPONTANEOUS_REPLY_LIMIT?: string;
 	/** Shared secret the Gateway process (bots/celestia-gateway) sends to POST /relay. */
 	RELAY_TOKEN?: string;
 }
