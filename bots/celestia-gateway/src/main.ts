@@ -1,5 +1,6 @@
 import { ActivityType, Client, Events, GatewayIntentBits, type GuildMember, type Message, type User } from "discord.js";
 import { loadConfig, type Config } from "./config.ts";
+import { downloadVideo, instagramLinks, loadPreviewSettings, previewText, SerialQueue } from "./linkPreview.ts";
 import { onlineNow, peopleInvolved, type MemberInfo, type Status } from "./presence.ts";
 import { askCelestia, askToChimeIn, type ReplyContext } from "./relay.ts";
 import { recentChat, RECENT_LIMIT, type RecentPayload } from "./recent.ts";
@@ -31,6 +32,8 @@ try {
 
 const pending = new PendingSummons();
 const spontaneity = new Spontaneity(loadSpontaneousSettings(process.env));
+const previews = loadPreviewSettings(process.env);
+const downloads = new SerialQueue();
 let client: Client | null = null;
 /** Her application emojis by name ("celestia_laugh" → "celestia_laugh:123…"), for reactions. */
 let appEmojis = new Map<string, string>();
@@ -159,8 +162,42 @@ async function maybeChimeIn(message: Message<true>, botId: string, addressed: bo
 	log(`Chimed in on her own in channel ${message.channelId}.`);
 }
 
+/**
+ * Instagram links get a reply with the video attached (yt-dlp, one download at a time), and
+ * the original message's picture-only preview is hidden. Failures are only logged.
+ */
+function previewInstagram(message: Message<true>): void {
+	if (!previews.channels.has(message.channelId)) return;
+	for (const link of instagramLinks(message.content)) {
+		const queued = downloads.push(async () => {
+			await message.channel.sendTyping().catch(() => undefined);
+			const started = Date.now();
+			const video = await downloadVideo(link, {
+				ytDlp: previews.ytDlp,
+				onError: (reason) => log(`Instagram ${link.shortcode}: no preview (${reason}).`),
+			});
+			if (!video) return;
+			try {
+				await message.reply({
+					content: previewText(link, video),
+					files: [{ attachment: video.file, name: `${link.shortcode}.mp4` }],
+					allowedMentions: { parse: [], repliedUser: false },
+				});
+				await message.suppressEmbeds(true).catch((error: Error) => log(`Could not hide the preview: ${error.message}`));
+				log(`Instagram ${link.shortcode}: posted ${Math.round(video.bytes / 1024)} KB in ${Date.now() - started} ms.`);
+			} catch (error) {
+				log(`Instagram ${link.shortcode}: upload failed: ${(error as Error).message}`);
+			} finally {
+				await video.cleanup();
+			}
+		});
+		if (!queued) log(`Instagram ${link.shortcode}: skipped, too many downloads waiting.`);
+	}
+}
+
 async function onMessage(message: Message): Promise<void> {
 	if (message.author.bot || !message.inGuild() || !client?.user) return;
+	previewInstagram(message);
 
 	const botId = client.user.id;
 	// "Celestia, quiet": no chiming in or reactions in this channel for a while. Free, no AI.
@@ -225,6 +262,7 @@ function createClient(intents: GatewayIntentBits[]): Client {
 	const created = new Client({ intents });
 	created.once(Events.ClientReady, (ready) => {
 		log(`Connected as ${ready.user.tag}.`);
+		if (previews.channels.size) log(`Instagram video previews are on in ${previews.channels.size} channel(s).`);
 		if (spontaneity.enabled) {
 			log("Chiming in and reactions are on for the configured channels.");
 			void loadAppEmojis();
