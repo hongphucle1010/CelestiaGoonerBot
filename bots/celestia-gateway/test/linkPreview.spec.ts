@@ -6,6 +6,7 @@ import {
 	downloadVideo,
 	previewLinks,
 	loadPreviewSettings,
+	previewsAllowed,
 	MAX_UPLOAD_BYTES,
 	previewText,
 	SerialQueue,
@@ -119,7 +120,13 @@ describe("previewText", () => {
 });
 
 describe("settings and queue", () => {
-	it("is off without channels", () => {
+	it("runs in whole servers and single channels, and is off without either", () => {
+		const off = loadPreviewSettings({});
+		expect(previewsAllowed(off, "1454865742729056363", "1584161562040471632")).toBe(false);
+		const server = loadPreviewSettings({ PREVIEW_GUILDS: "1454865742729056363", PREVIEW_CHANNELS: "1584161562040471699" });
+		expect(previewsAllowed(server, "1454865742729056363", "1454865743626633429")).toBe(true);
+		expect(previewsAllowed(server, "900000000000000000", "1584161562040471699")).toBe(true);
+		expect(previewsAllowed(server, "900000000000000000", "1454865743626633429")).toBe(false);
 		expect(loadPreviewSettings({}).channels.size).toBe(0);
 		const s = loadPreviewSettings({ PREVIEW_CHANNELS: "1584161562040471632, x", YTDLP_PATH: " /usr/local/bin/yt-dlp " });
 		expect([...s.channels]).toEqual(["1584161562040471632"]);

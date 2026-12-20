@@ -1,7 +1,7 @@
 import { ActivityType, Client, Events, GatewayIntentBits, type GuildMember, type Message, type User } from "discord.js";
 import { loadConfig, type Config } from "./config.ts";
 import { downloadPictures, fetchFacebookPost, isFacebookPost, postEmbeds } from "./facebookPost.ts";
-import { downloadVideo, loadPreviewSettings, previewLinks, previewText, SerialQueue, type PreviewLink } from "./linkPreview.ts";
+import { downloadVideo, loadPreviewSettings, previewLinks, previewsAllowed, previewText, SerialQueue, type PreviewLink } from "./linkPreview.ts";
 import { onlineNow, peopleInvolved, type MemberInfo, type Status } from "./presence.ts";
 import { askCelestia, askToChimeIn, type ReplyContext } from "./relay.ts";
 import { recentChat, RECENT_LIMIT, type RecentPayload } from "./recent.ts";
@@ -189,7 +189,7 @@ async function previewFacebookPost(message: Message<true>, link: PreviewLink, st
 }
 
 function previewVideos(message: Message<true>): void {
-	if (!previews.channels.has(message.channelId)) return;
+	if (!previewsAllowed(previews, message.guildId, message.channelId)) return;
 	for (const link of previewLinks(message.content)) {
 		const queued = downloads.push(async () => {
 			await message.channel.sendTyping().catch(() => undefined);
@@ -287,7 +287,9 @@ function createClient(intents: GatewayIntentBits[]): Client {
 	const created = new Client({ intents });
 	created.once(Events.ClientReady, (ready) => {
 		log(`Connected as ${ready.user.tag}.`);
-		if (previews.channels.size) log(`Instagram/Facebook video previews are on in ${previews.channels.size} channel(s).`);
+		if (previews.guilds.size || previews.channels.size) {
+			log(`Instagram/Facebook previews are on in ${previews.guilds.size} server(s) and ${previews.channels.size} more channel(s).`);
+		}
 		if (spontaneity.enabled) {
 			log("Chiming in and reactions are on for the configured channels.");
 			void loadAppEmojis();

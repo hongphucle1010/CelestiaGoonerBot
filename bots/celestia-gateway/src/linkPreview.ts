@@ -200,15 +200,29 @@ export function previewText(link: PreviewLink, video: Pick<Video, "author" | "ca
 	return lines.join("\n");
 }
 
-/** PREVIEW_CHANNELS (comma-separated channel IDs; empty = off) and YTDLP_PATH. */
-export function loadPreviewSettings(env: Record<string, string | undefined>): { channels: ReadonlySet<string>; ytDlp: string } {
-	const channels = new Set(
-		(env.PREVIEW_CHANNELS ?? "")
+export interface PreviewSettings {
+	/** Whole servers where previews run (PREVIEW_GUILDS). */
+	guilds: ReadonlySet<string>;
+	/** Single channels where previews run (PREVIEW_CHANNELS), on top of the servers. */
+	channels: ReadonlySet<string>;
+	ytDlp: string;
+}
+
+const idList = (value: string | undefined) =>
+	new Set(
+		(value ?? "")
 			.split(",")
 			.map((id) => id.trim())
 			.filter((id) => /^\d{17,20}$/.test(id)),
 	);
-	return { channels, ytDlp: env.YTDLP_PATH?.trim() || "yt-dlp" };
+
+/** PREVIEW_GUILDS and PREVIEW_CHANNELS (comma-separated IDs; both empty = off) and YTDLP_PATH. */
+export function loadPreviewSettings(env: Record<string, string | undefined>): PreviewSettings {
+	return { guilds: idList(env.PREVIEW_GUILDS), channels: idList(env.PREVIEW_CHANNELS), ytDlp: env.YTDLP_PATH?.trim() || "yt-dlp" };
+}
+
+export function previewsAllowed(settings: PreviewSettings, guildId: string, channelId: string): boolean {
+	return settings.guilds.has(guildId) || settings.channels.has(channelId);
 }
 
 /** Runs jobs one at a time; returns false (and drops the job) when too many are waiting. */
