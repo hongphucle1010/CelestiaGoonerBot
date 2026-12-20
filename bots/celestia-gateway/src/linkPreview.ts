@@ -1,6 +1,7 @@
 /**
- * Instagram video previews. Instagram gives Discord a picture and a title, never a playable
- * video, so the Gateway downloads the post's video with yt-dlp (installed in the Docker
+ * Instagram and Facebook video previews. Instagram gives Discord a picture and a title, never
+ * a playable video, and Facebook gives Discord only a login page, so the Gateway downloads the
+ * post's video with yt-dlp (installed in the Docker
  * image) and Celestia replies with the file attached. No login, no AI, no Worker call.
  * Any failure (blocked, private, photo only, too big) means she stays quiet and Discord's
  * normal preview stays.
@@ -18,25 +19,72 @@ export const DOWNLOAD_TIMEOUT_MS = 90_000;
 export const MAX_QUEUED = 3;
 const MAX_CAPTION = 200;
 
-export interface InstagramLink {
-	/** Canonical post URL handed to yt-dlp. */
+export type Site = "instagram" | "facebook";
+
+export interface PreviewLink {
+	site: Site;
+	/** Canonical URL handed to yt-dlp. */
 	url: string;
-	shortcode: string;
+	/** Short ID for logs and the file name. */
+	id: string;
+}
+
+/** Instagram reels, posts and TV videos. */
+function instagramLink(url: URL): PreviewLink | null {
+	if (!/^(www\.|m\.)?instagram\.com$/.test(url.hostname)) return null;
+	const match = url.pathname.match(/^\/(?:[\w.]+\/)?(reels?|p|tv)\/([\w-]{5,40})/i);
+	if (!match) return null;
+	const kind = match[1].toLowerCase() === "p" ? "p" : "reel";
+	return { site: "instagram", url: `https://www.instagram.com/${kind}/${match[2]}/`, id: match[2] };
 }
 
 /**
- * Instagram post, reel and TV links in a message, at most MAX_LINKS_PER_MESSAGE, without
+ * Facebook videos, reels, share links and posts (pages and public groups). Posts without a
+ * video simply fail in yt-dlp and get no preview. A group feed link that highlights one
+ * post (?multi_permalinks=ID) becomes that post's own link.
+ */
+function facebookLink(url: URL): PreviewLink | null {
+	const facebook = (path: string, id: string): PreviewLink => ({ site: "facebook", url: `https://www.facebook.com${path}`, id });
+	if (url.hostname === "fb.watch") {
+		const code = url.pathname.match(/^\/([\w-]{4,40})/)?.[1];
+		return code ? { site: "facebook", url: `https://fb.watch/${code}/`, id: code } : null;
+	}
+	if (!/^(www\.|m\.|web\.|mbasic\.)?facebook\.com$/.test(url.hostname)) return null;
+	const path = url.pathname;
+	let m: RegExpMatchArray | null;
+	if (/^\/watch\/?$/.test(path) && /^\d+$/.test(url.searchParams.get("v") ?? "")) {
+		const v = url.searchParams.get("v")!;
+		return facebook(`/watch/?v=${v}`, v);
+	}
+	if ((m = path.match(/^\/reel\/(\d+)/))) return facebook(`/reel/${m[1]}/`, m[1]);
+	if ((m = path.match(/^\/share\/([vrp])\/([\w-]{4,40})/))) return facebook(`/share/${m[1]}/${m[2]}/`, m[2]);
+	if ((m = path.match(/^\/([\w.-]+)\/videos\/(?:[^/]+\/)?(\d+)/))) return facebook(`/${m[1]}/videos/${m[2]}/`, m[2]);
+	if ((m = path.match(/^\/groups\/([\w.-]+)\/(?:posts|permalink)\/(\d+)/))) return facebook(`/groups/${m[1]}/posts/${m[2]}/`, m[2]);
+	const highlighted = url.searchParams.get("multi_permalinks")?.split(",")[0];
+	if ((m = path.match(/^\/groups\/([\w.-]+)\/?$/)) && highlighted && /^\d+$/.test(highlighted)) {
+		return facebook(`/groups/${m[1]}/posts/${highlighted}/`, highlighted);
+	}
+	if ((m = path.match(/^\/([\w.-]+)\/posts\/([\w-]{5,80})/))) return facebook(`/${m[1]}/posts/${m[2]}/`, m[2].slice(-20));
+	return null;
+}
+
+/**
+ * Instagram and Facebook links in a message, at most MAX_LINKS_PER_MESSAGE, without
  * duplicates. Links in <angle brackets> are skipped: in Discord that means "no preview".
  */
-export function instagramLinks(text: string): InstagramLink[] {
-	const pattern = /(<)?https?:\/\/(?:www\.|m\.)?instagram\.com\/(?:[\w.]+\/)?(reels?|p|tv)\/([\w-]{5,40})[^\s>]*(>)?/gi;
-	const links: InstagramLink[] = [];
-	for (const match of text.matchAll(pattern)) {
-		if (match[1] && match[4]) continue;
-		const shortcode = match[3];
-		if (links.some((l) => l.shortcode === shortcode)) continue;
-		const kind = match[2].toLowerCase() === "p" ? "p" : "reel";
-		links.push({ url: `https://www.instagram.com/${kind}/${shortcode}/`, shortcode });
+export function previewLinks(text: string): PreviewLink[] {
+	const links: PreviewLink[] = [];
+	for (const match of text.matchAll(/(<)?(https?:\/\/[^\s<>]+)(>)?/gi)) {
+		if (match[1] && match[3]) continue;
+		let url: URL;
+		try {
+			url = new URL(match[2]);
+		} catch {
+			continue;
+		}
+		const link = instagramLink(url) ?? facebookLink(url);
+		if (!link || links.some((l) => l.url === link.url)) continue;
+		links.push(link);
 		if (links.length === MAX_LINKS_PER_MESSAGE) break;
 	}
 	return links;
@@ -55,7 +103,8 @@ export function ytDlpArgs(url: string, dir: string): string[] {
 		"--no-cache-dir",
 		"--no-part",
 		"-f",
-		`best[ext=mp4][filesize<${max}]/best[ext=mp4][filesize_approx<${max}]/best[ext=mp4]/best`,
+		// Sites that do not say how big a file is (Twitch, some Facebook videos) get 720p at most.
+		`best[ext=mp4][filesize<${max}]/best[ext=mp4][filesize_approx<${max}]/best[ext=mp4][height<=720]/best[ext=mp4]/best[height<=720]`,
 		"--max-filesize",
 		String(max),
 		"--write-info-json",
@@ -87,7 +136,7 @@ export interface Video {
 
 /** Downloads the post's video, or returns null with the reason in `onError`. Never throws. */
 export async function downloadVideo(
-	link: InstagramLink,
+	link: PreviewLink,
 	options: { ytDlp: string; run?: Runner; onError?: (reason: string) => void },
 ): Promise<Video | null> {
 	const run = options.run ?? runFile;
@@ -138,9 +187,11 @@ async function readInfo(dir: string, files: string[]): Promise<{ author: string 
 }
 
 /** The message text above the video: who posted it, a link without a second preview, the caption's start. */
-export function previewText(link: InstagramLink, video: Pick<Video, "author" | "caption">): string {
-	const who = video.author ? `**@${video.author.replace(/[*_~`|\\]/g, "\\$&")}**` : "Instagram";
-	const lines = [`📸 ${who} · [Instagram](<${link.url}>)`];
+export function previewText(link: PreviewLink, video: Pick<Video, "author" | "caption">): string {
+	const escape = (text: string) => text.replace(/[*_~`|\\]/g, "\\$&");
+	const [icon, site] = link.site === "instagram" ? ["📸", "Instagram"] : ["📘", "Facebook"];
+	const who = video.author ? `**${link.site === "instagram" ? "@" : ""}${escape(video.author)}**` : site;
+	const lines = [`${icon} ${who} · [${site}](<${link.url}>)`];
 	const first = video.caption?.split("\n").find((line) => line.trim())?.trim();
 	if (first) {
 		const clipped = [...first].length > MAX_CAPTION ? `${[...first].slice(0, MAX_CAPTION - 1).join("")}…` : first;
