@@ -2,6 +2,11 @@
 	"name": "celestia",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-11-03",
+	// @cloudflare/puppeteer (Facebook post previews, src/browser.ts) needs Node.js APIs.
+	"compatibility_flags": ["nodejs_compat"],
+	// Cloudflare Browser Run: free plan 10 browser minutes a day, 3 browsers at once.
+	// "remote": local `wrangler dev` borrows the real Browser Run (it cannot run locally).
+	"browser": { "binding": "BROWSER", "remote": true },
 	"observability": {
 		"enabled": true,
 	},
@@ -20,6 +25,9 @@
 		// Separate from DAILY_AI_LIMIT, so it never uses up normal replies.
 		"SPONTANEOUS_DAILY_LIMIT": "15",
 		"SPONTANEOUS_REPLY_LIMIT": "6",
+		// Facebook post previews (POST /preview, Browser Run) per UTC day; about 5 s each, so
+		// 80 stay inside the free plan's 10 browser minutes a day.
+		"PREVIEW_DAILY_LIMIT": "80",
 	},
 	"d1_databases": [
 		{

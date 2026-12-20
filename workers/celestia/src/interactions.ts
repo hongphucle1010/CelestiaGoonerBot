@@ -149,7 +149,7 @@ export function parseReplyTarget(input: string, channelId: string): string | nul
 	return link && link[1] === channelId ? link[2] : null;
 }
 
-function utcDay(now: number): string {
+export function utcDay(now: number): string {
 	return new Date(now).toISOString().slice(0, 10);
 }
 

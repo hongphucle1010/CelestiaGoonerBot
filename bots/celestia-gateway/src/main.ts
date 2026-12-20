@@ -1,6 +1,7 @@
 import { ActivityType, Client, Events, GatewayIntentBits, type GuildMember, type Message, type User } from "discord.js";
 import { loadConfig, type Config } from "./config.ts";
-import { downloadVideo, loadPreviewSettings, previewLinks, previewText, SerialQueue } from "./linkPreview.ts";
+import { downloadPictures, fetchFacebookPost, isFacebookPost, postEmbeds } from "./facebookPost.ts";
+import { downloadVideo, loadPreviewSettings, previewLinks, previewText, SerialQueue, type PreviewLink } from "./linkPreview.ts";
 import { onlineNow, peopleInvolved, type MemberInfo, type Status } from "./presence.ts";
 import { askCelestia, askToChimeIn, type ReplyContext } from "./relay.ts";
 import { recentChat, RECENT_LIMIT, type RecentPayload } from "./recent.ts";
@@ -166,6 +167,27 @@ async function maybeChimeIn(message: Message<true>, botId: string, addressed: bo
  * Instagram and Facebook links get a reply with the video attached (yt-dlp, one download at a time), and
  * the original message's picture-only preview is hidden. Failures are only logged.
  */
+/** A Facebook post without a video: the Worker reads it in a browser; post its text and pictures. */
+async function previewFacebookPost(message: Message<true>, link: PreviewLink, started: number): Promise<void> {
+	const result = await fetchFacebookPost({ url: config.relayUrl, token: config.relayToken }, link.url);
+	if ("error" in result) {
+		log(`facebook ${link.id}: no post preview (${result.error}).`);
+		return;
+	}
+	const pictures = await downloadPictures(result.post.images);
+	try {
+		await message.reply({
+			embeds: postEmbeds(result.post, pictures),
+			files: pictures.map((p) => ({ attachment: p.data, name: p.name })),
+			allowedMentions: { parse: [], repliedUser: false },
+		});
+		await message.suppressEmbeds(true).catch((error: Error) => log(`Could not hide the preview: ${error.message}`));
+		log(`facebook ${link.id}: posted the post with ${pictures.length} picture(s) in ${Date.now() - started} ms.`);
+	} catch (error) {
+		log(`facebook ${link.id}: post preview failed: ${(error as Error).message}`);
+	}
+}
+
 function previewVideos(message: Message<true>): void {
 	if (!previews.channels.has(message.channelId)) return;
 	for (const link of previewLinks(message.content)) {
@@ -176,7 +198,10 @@ function previewVideos(message: Message<true>): void {
 				ytDlp: previews.ytDlp,
 				onError: (reason) => log(`${link.site} ${link.id}: no preview (${reason}).`),
 			});
-			if (!video) return;
+			if (!video) {
+				if (link.site === "facebook" && isFacebookPost(link.url)) await previewFacebookPost(message, link, started);
+				return;
+			}
 			try {
 				await message.reply({
 					content: previewText(link, video),

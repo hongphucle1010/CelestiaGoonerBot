@@ -52,6 +52,8 @@ export function makeEnv(publicKeyHex: string, overrides: Partial<CelestiaEnv> = 
 		SMART_DAILY_LIMIT: "20",
 		SPONTANEOUS_DAILY_LIMIT: "15",
 		SPONTANEOUS_REPLY_LIMIT: "6",
+		BROWSER: undefined as unknown as Fetcher,
+		PREVIEW_DAILY_LIMIT: "80",
 		...overrides,
 	};
 }

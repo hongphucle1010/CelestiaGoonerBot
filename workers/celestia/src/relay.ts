@@ -14,7 +14,7 @@ import { inlineTranslateText, isTranslateRequest, MAX_TRANSLATE_CHARS } from "./
  */
 
 const SNOWFLAKE = /^\d{17,20}$/;
-const BEARER = "Bearer ";
+export const BEARER = "Bearer ";
 const MAX_NAME_LENGTH = 100;
 /** The replied-to message, whole: Discord allows up to 4000 characters with Nitro. */
 const MAX_CONTEXT_LENGTH = 4000;
@@ -109,12 +109,12 @@ function parseOnline(value: unknown): OnlineMember[] | undefined {
 /** Either Celestia's reply, or an in-character text to post instead (limit reached, lag). */
 type RelayResponse = { reply: string } | { error: "unavailable"; text: string };
 
-function json(body: unknown, status = 200): Response {
+export function json(body: unknown, status = 200): Response {
 	return Response.json(body, { status });
 }
 
 /** Compares digests so timing does not reveal how much of the token matched. */
-async function safeEqual(a: string, b: string): Promise<boolean> {
+export async function safeEqual(a: string, b: string): Promise<boolean> {
 	const [x, y] = await Promise.all(
 		[a, b].map(async (value) => new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)))),
 	);
