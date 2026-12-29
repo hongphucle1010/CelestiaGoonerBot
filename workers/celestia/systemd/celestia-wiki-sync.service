@@ -1,0 +1,23 @@
+# Weekly Strinova wiki sync into the production D1 database, run on the owner's machine:
+# strinova.org answers GitHub's runners with HTTP 403, so the GitHub Action is manual only.
+# Runs in a dedicated worktree of this repo that follows origin/main, with the machine's
+# `wrangler login`. Install: see workers/celestia/systemd/README.md.
+[Unit]
+Description=Celestia: sync changed Strinova wiki pages into production D1
+StartLimitIntervalSec=3h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/celestia-wiki-sync/workers/celestia
+Environment=PATH=%h/.nvm/versions/node/v24.15.0/bin:/usr/local/bin:/usr/bin:/bin
+Environment=CI=1 WRANGLER_SEND_METRICS=false GIT_TERMINAL_PROMPT=0
+ExecStartPre=/usr/bin/git fetch --quiet origin main
+ExecStartPre=/usr/bin/git checkout --quiet --detach origin/main
+ExecStartPre=/usr/bin/env npm ci --legacy-peer-deps --no-audit --no-fund --silent
+ExecStart=/usr/bin/env npm run wiki:sync -- --remote
+# No network yet after waking up, or a hiccup at the wiki: try again a little later.
+Restart=on-failure
+RestartSec=20min
+TimeoutStartSec=45min
+Nice=10

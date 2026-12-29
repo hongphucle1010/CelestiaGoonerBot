@@ -1,0 +1,11 @@
+[Unit]
+Description=Weekly Celestia wiki sync (Mondays 10:17 local time)
+
+[Timer]
+OnCalendar=Mon *-*-* 10:17:00
+# A Monday missed while the machine was off runs at the next start.
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target
