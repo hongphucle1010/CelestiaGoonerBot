@@ -1,0 +1,14 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# IDE and OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Secrets and local state
+.env
+.dev.vars
+.wrangler/

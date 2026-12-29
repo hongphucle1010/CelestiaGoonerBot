@@ -1,6 +1,6 @@
 # Weekly Strinova wiki sync into the production D1 database, run on the owner's machine:
 # strinova.org answers GitHub's runners with HTTP 403, so the GitHub Action is manual only.
-# Runs in a dedicated worktree of this repo that follows origin/main, with the machine's
+# Runs in a dedicated clone of this repo that follows origin/main, with the machine's
 # `wrangler login`. Install: see workers/celestia/systemd/README.md.
 [Unit]
 Description=Celestia: sync changed Strinova wiki pages into production D1

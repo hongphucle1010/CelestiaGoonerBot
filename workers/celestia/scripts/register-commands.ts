@@ -24,7 +24,7 @@ const response = await fetch(`https://discord.com/api/v10${path}`, {
 	headers: {
 		Authorization: `Bot ${botToken}`,
 		"Content-Type": "application/json",
-		"User-Agent": "DiscordBot (https://github.com/hongphucle1010/LuckyPear04_SuperApp, 0.1.0)",
+		"User-Agent": "DiscordBot (https://github.com/hongphucle1010/CelestiaGoonerBot, 0.1.0)",
 	},
 	body: JSON.stringify(COMMAND_DEFINITIONS),
 });

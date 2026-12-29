@@ -1,7 +1,7 @@
 /** The small part of the Discord API this Worker uses (API v10). */
 
 const DISCORD_API = "https://discord.com/api/v10";
-const USER_AGENT = "DiscordBot (https://github.com/hongphucle1010/LuckyPear04_SuperApp, 0.1.0)";
+const USER_AGENT = "DiscordBot (https://github.com/hongphucle1010/CelestiaGoonerBot, 0.1.0)";
 
 const MAX_CONTENT_LENGTH = 2000;
 /** A long answer is posted as at most this many messages (about 8,000 characters). */
