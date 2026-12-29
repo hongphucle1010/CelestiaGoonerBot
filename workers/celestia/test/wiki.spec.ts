@@ -86,10 +86,15 @@ describe("wiki text extraction", () => {
 		expect(pageChunks(SKILL_HTML)[0]).toEqual({ section: "Overview", body: "Celestia is a support character." });
 	});
 
-	it("syncs main pages and damage tables only", () => {
+	it("syncs main pages, damage tables, gacha banners and seasons, not translations", () => {
 		expect(shouldSync("Celestia")).toBe(true);
 		expect(shouldSync("Celestia/damage")).toBe(true);
 		expect(shouldSync("Celestia/gallery")).toBe(false);
+		expect(shouldSync("Celestia/ru")).toBe(false);
+		expect(shouldSync("Gacha/Path of Black Wings")).toBe(true);
+		expect(shouldSync("Seasons/Season 26SP6")).toBe(true);
+		expect(shouldSync("Gacha/Path of Black Wings/ru")).toBe(false);
+		expect(shouldSync("Seasons/Season 26SP6/pt-br")).toBe(false);
 		expect(shouldSync("Celestia/ja")).toBe(false);
 		expect(pageUrl("Bai Mo/damage")).toBe("https://strinova.org/wiki/Bai_Mo/damage");
 	});

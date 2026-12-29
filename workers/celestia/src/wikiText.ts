@@ -16,9 +16,17 @@ export interface WikiChunk {
 	body: string;
 }
 
-/** Main articles plus their damage tables; translations, galleries, audio and stories are left out. */
+/** Subpage folders that hold facts players ask about: gacha banners and seasons. */
+const SYNCED_FOLDERS = ["Gacha/", "Seasons/"];
+
+/**
+ * Main articles, their damage tables, gacha banners and seasons. Translations
+ * ("Celestia/ru"), galleries, audio and stories are left out.
+ */
 export function shouldSync(title: string): boolean {
-	return !title.includes("/") || title.endsWith("/damage");
+	if (!title.includes("/")) return true;
+	if (title.endsWith("/damage")) return true;
+	return SYNCED_FOLDERS.some((folder) => title.startsWith(folder) && !/\/[a-z]{2}(-[a-z]+)?$/.test(title));
 }
 
 export function pageUrl(title: string): string {
