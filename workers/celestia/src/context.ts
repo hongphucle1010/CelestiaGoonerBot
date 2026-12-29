@@ -59,8 +59,6 @@ export function buildContext(input: {
 	memberNotes: readonly MemberNote[];
 	serverNotes: readonly ServerNote[];
 	online?: readonly OnlineMember[];
-	/** Self-reported Strinova player cards (/player), one line per user id. */
-	players?: ReadonlyMap<string, string>;
 }): string | null {
 	const notes = new Map(input.memberNotes.map((n) => [n.userId, n]));
 	const lines: string[] = [];
@@ -77,7 +75,6 @@ export function buildContext(input: {
 				RELATION_TEXT[person.relation],
 				person.roles?.length ? `roles: ${person.roles.slice(0, MAX_ROLES).map((r) => oneLine(r, 40)).join(", ")}` : null,
 				presence(person.status, person.activity && oneLine(person.activity, 60)),
-				input.players?.has(person.id) ? `Strinova (self-reported): ${oneLine(input.players.get(person.id)!, 160)}` : null,
 			].filter(Boolean);
 			const note = notes.get(person.id);
 			const noteText = note

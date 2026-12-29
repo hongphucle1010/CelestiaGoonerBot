@@ -5,7 +5,6 @@ import type { Deps } from "../src/interactions";
 import type { Store } from "../src/store";
 import { MAX_SERVER_NOTES, type LoreStore, type MemberNote, type ServerNote } from "../src/lore";
 import type { Turn } from "../src/deepseek";
-import { byRank, type PlayerProfile, type PlayerStore } from "../src/player";
 
 const encoder = new TextEncoder();
 
@@ -112,27 +111,6 @@ export class MemoryLore implements LoreStore {
 	}
 }
 
-export class MemoryPlayers implements PlayerStore {
-	rows = new Map<string, PlayerProfile>();
-
-	async profiles(guildId: string, userIds: readonly string[]): Promise<PlayerProfile[]> {
-		return userIds.flatMap((id) => this.rows.get(`${guildId}:${id}`) ?? []);
-	}
-	async leaderboard(guildId: string, limit: number): Promise<PlayerProfile[]> {
-		return [...this.rows]
-			.filter(([key, p]) => key.startsWith(`${guildId}:`) && p.rank && p.rank !== "Unranked")
-			.map(([, p]) => p)
-			.sort(byRank)
-			.slice(0, limit);
-	}
-	async save(guildId: string, profile: PlayerProfile): Promise<void> {
-		this.rows.set(`${guildId}:${profile.userId}`, profile);
-	}
-	async remove(guildId: string, userId: string): Promise<boolean> {
-		return this.rows.delete(`${guildId}:${userId}`);
-	}
-}
-
 /** Fake dependencies; `settle()` waits for the work the handler deferred. */
 export function makeDeps(reply: string | Error = "ara ara~") {
 	const deferred: Promise<unknown>[] = [];
@@ -147,7 +125,6 @@ export function makeDeps(reply: string | Error = "ara ara~") {
 	});
 	const store = new MemoryStore();
 	const lore = new MemoryLore();
-	const players = new MemoryPlayers();
 	const deps: Deps = {
 		store,
 		lore,
@@ -161,10 +138,9 @@ export function makeDeps(reply: string | Error = "ara ara~") {
 		wikiTitles: async () => [],
 		cards: { cardTitles: async () => [], card: async () => null },
 		cardTitles: async () => [],
-		players,
 		defer: (work) => deferred.push(work),
 	};
-	return { deps, discord, generate, store, lore, players, settle: () => Promise.all(deferred) };
+	return { deps, discord, generate, store, lore, settle: () => Promise.all(deferred) };
 }
 
 export const GUILD = "300000000000000001";
