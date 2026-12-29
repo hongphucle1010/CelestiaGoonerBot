@@ -59,7 +59,7 @@ describe("decide", () => {
 	it("asks straight away when the summon carries text", () => {
 		const { pending } = setup();
 
-		expect(decide("Celestia chan~ hi", BOT, pending, "c:u")).toEqual({ kind: "ask", content: "hi", typoedName: null });
+		expect(decide("Celestia chan~ hi", BOT, pending, "c:u")).toEqual({ kind: "ask", content: "hi", typoedName: null, via: "summon" });
 	});
 
 	it("greets a bare summon, then sends the next message from the same person", () => {
@@ -67,8 +67,21 @@ describe("decide", () => {
 
 		expect(decide("Celestia chan~", BOT, pending, "c:u")).toEqual({ kind: "greet", typoedName: null });
 		expect(decide("someone else", BOT, pending, "c:other")).toEqual({ kind: "none" });
-		expect(decide("what's up?", BOT, pending, "c:u")).toEqual({ kind: "ask", content: "what's up?", typoedName: null });
+		expect(decide("what's up?", BOT, pending, "c:u")).toEqual({ kind: "ask", content: "what's up?", typoedName: null, via: "follow-up" });
 		expect(decide("and again", BOT, pending, "c:u")).toEqual({ kind: "none" });
+	});
+
+	it("does not take a reply to someone else as the follow-up, and keeps waiting", () => {
+		const { pending } = setup();
+		decide("Celestia chan~", BOT, pending, "c:u");
+
+		expect(decide("yeah I saw it", BOT, pending, "c:u", false, true)).toEqual({ kind: "none" });
+		expect(decide("so what do you think?", BOT, pending, "c:u")).toEqual({
+			kind: "ask",
+			content: "so what do you think?",
+			typoedName: null,
+			via: "follow-up",
+		});
 	});
 
 	it("forgets a summon after the timeout", () => {
@@ -104,6 +117,7 @@ describe("mentions anywhere and replies to Celestia", () => {
 			kind: "ask",
 			content: "what do you think Celestia?",
 			typoedName: null,
+			via: "mention",
 		});
 		expect(decide(`lol <@!${BOT}>`, BOT, fresh(), "c:u").kind).toBe("ask");
 	});
@@ -113,6 +127,7 @@ describe("mentions anywhere and replies to Celestia", () => {
 			kind: "ask",
 			content: "no you're wrong",
 			typoedName: null,
+			via: "reply-to-bot",
 		});
 	});
 

@@ -1,4 +1,4 @@
-import { ActivityType, Client, Events, GatewayIntentBits, type GuildMember, type Message, type User } from "discord.js";
+import { ActivityType, Client, Events, GatewayIntentBits, MessageReferenceType, type GuildMember, type Message, type User } from "discord.js";
 import { loadConfig, type Config } from "./config.ts";
 import { downloadPictures, fetchFacebookPost, isFacebookPost, postEmbeds } from "./facebookPost.ts";
 import { downloadVideo, loadPreviewSettings, previewLinks, previewsAllowed, previewText, SerialQueue, type PreviewLink } from "./linkPreview.ts";
@@ -94,19 +94,36 @@ function replyContext(referenced: Message | null, botId: string): ReplyContext |
 async function recentContext(message: Message, botId: string, referenced: Message | null): Promise<RecentPayload[]> {
 	try {
 		const fetched = await message.channel.messages.fetch({ limit: RECENT_LIMIT, before: message.id });
+		const nameOf = (m: Message) => m.member?.displayName ?? m.author.displayName;
 		const messages = [...fetched.values()].map((m) => ({
 			id: m.id,
 			authorId: m.author.id,
-			authorName: m.member?.displayName ?? m.author.displayName,
+			authorName: nameOf(m),
 			isBot: m.author.bot,
 			content: m.content,
 			createdAt: m.createdTimestamp,
+			replyTo: repliedAuthor(m, fetched.get(m.reference?.messageId ?? ""), nameOf),
 		}));
 		return recentChat(messages, { botId, now: Date.now(), excludeIds: new Set(referenced ? [referenced.id] : []) });
 	} catch (error) {
 		log(`Could not read recent messages in channel ${message.channelId}: ${(error as Error).message}`);
 		return [];
 	}
+}
+
+/**
+ * Who a fetched message replies to: the replied-to message when it is in the same batch
+ * (server nickname), else Discord's repliedUser. Undefined for messages that are not replies.
+ */
+function repliedAuthor(
+	m: Message,
+	inBatch: Message | undefined,
+	nameOf: (m: Message) => string,
+): { authorId: string; authorName: string } | undefined {
+	if (!m.reference?.messageId || m.reference.type === MessageReferenceType.Forward) return undefined;
+	if (inBatch) return { authorId: inBatch.author.id, authorName: nameOf(inBatch) };
+	const user = m.mentions.repliedUser;
+	return user ? { authorId: user.id, authorName: user.displayName } : undefined;
 }
 
 /** discord.js member (or bare user) to the plain shape presence.ts works with. */
@@ -133,8 +150,8 @@ function memberInfo(member: GuildMember | null | undefined, user: User): MemberI
  * Uninvited: a free emoji reaction, and sometimes one look at the chat, where the Worker
  * writes a short message or passes. Failures are only logged.
  */
-async function maybeChimeIn(message: Message<true>, botId: string, addressed: boolean): Promise<void> {
-	const decision = spontaneity.observe(message.channelId, message.author.id, message.content, addressed);
+async function maybeChimeIn(message: Message<true>, botId: string, addressed: boolean, repliedToOther: boolean): Promise<void> {
+	const decision = spontaneity.observe(message.channelId, message.author.id, message.content, addressed, repliedToOther);
 	if (decision.reaction) {
 		const emoji = appEmojis.get(decision.reaction);
 		if (emoji) await message.react(emoji).catch((error: Error) => log(`Reaction failed: ${error.message}`));
@@ -160,7 +177,7 @@ async function maybeChimeIn(message: Message<true>, botId: string, addressed: bo
 	}
 	await message.channel.send({ content: splitMessage(text)[0], allowedMentions: { parse: [] } });
 	spontaneity.spoke(message.channelId, true);
-	log(`Chimed in on her own in channel ${message.channelId}.`);
+	log(`Chimed in on her own in channel ${message.channelId} (via chime-in).`);
 }
 
 /**
@@ -236,9 +253,14 @@ async function onMessage(message: Message): Promise<void> {
 	// Only look up the replied-to message when the message is a reply at all.
 	const referenced = message.reference ? await referencedMessage(message) : null;
 	const repliedToBot = referenced?.author.id === botId;
-	const action = decide(message.content, botId, pending, `${message.channelId}:${message.author.id}`, repliedToBot);
+	// A reply to someone else is said to them: it neither counts as the follow-up to a bare
+	// summon nor gets an uninvited look. Without the fetched message, fall back on the reference.
+	// Forwarded messages also carry a reference; they are not replies.
+	const isReply = Boolean(message.reference?.messageId) && message.reference?.type !== MessageReferenceType.Forward;
+	const repliedToOther = isReply && !repliedToBot && message.mentions.repliedUser?.id !== botId;
+	const action = decide(message.content, botId, pending, `${message.channelId}:${message.author.id}`, repliedToBot, repliedToOther);
 	if (spontaneity.enabled) {
-		await maybeChimeIn(message, botId, action.kind !== "none").catch((error: Error) =>
+		await maybeChimeIn(message, botId, action.kind !== "none", repliedToOther).catch((error: Error) =>
 			log(`Chime-in failed in channel ${message.channelId}: ${error.message}`),
 		);
 	}
@@ -277,7 +299,7 @@ async function onMessage(message: Message): Promise<void> {
 		);
 		await reply(message, withWarning(text, action.typoedName));
 		spontaneity.spoke(message.channelId, false);
-		log(`Answered a message in channel ${message.channelId} (${recent.length} recent messages as context).`);
+		log(`Answered a message in channel ${message.channelId} via ${action.via} (${recent.length} recent messages as context).`);
 	} catch (error) {
 		log(`Failed to answer in channel ${message.channelId}: ${(error as Error).message}`);
 	}

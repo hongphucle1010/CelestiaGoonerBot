@@ -22,6 +22,8 @@ export interface ChannelMessage {
 	isBot: boolean;
 	content: string;
 	createdAt: number;
+	/** Who it is a Discord reply to, if anyone. */
+	replyTo?: { authorId: string; authorName: string };
 }
 
 /** What the Worker receives (see parseRecent in workers/celestia/src/relay.ts). */
@@ -30,6 +32,10 @@ export interface RecentPayload {
 	fromCelestia: boolean;
 	content: string;
 	minutesAgo: number;
+	/** Who it replies to, so Celestia sees that it was said to them and not to her. */
+	replyToName?: string;
+	/** True when it replies to one of Celestia's messages. */
+	replyToCelestia?: boolean;
 }
 
 function clip(text: string, limit: number): string {
@@ -64,6 +70,11 @@ export function recentChat(
 			fromCelestia: m.authorId === options.botId,
 			content,
 			minutesAgo: Math.max(0, Math.floor((options.now - m.createdAt) / 60_000)),
+			...(m.replyTo
+				? m.replyTo.authorId === options.botId
+					? { replyToCelestia: true }
+					: { replyToName: clip(m.replyTo.authorName, 100) }
+				: {}),
 		});
 	}
 	return picked.reverse();

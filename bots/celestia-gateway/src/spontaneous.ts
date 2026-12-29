@@ -128,9 +128,11 @@ export class Spontaneity {
 
 	/**
 	 * Called for every human message in an allowed channel. `addressed` messages (she was
-	 * called) only count towards "lively": the normal reply handles them.
+	 * called) only count towards "lively": the normal reply handles them. A Discord reply to
+	 * someone other than Celestia (`repliedToOther`) is said to that person: she may react,
+	 * but never looks, or she would answer it as if it were meant for her.
 	 */
-	observe(channelId: string, authorId: string, text: string, addressed: boolean): Decision {
+	observe(channelId: string, authorId: string, text: string, addressed: boolean, repliedToOther = false): Decision {
 		if (!this.settings.channels.has(channelId)) return NOTHING;
 		const now = this.now();
 		this.rollDay(now);
@@ -156,6 +158,7 @@ export class Spontaneity {
 		const lively =
 			state.recent.length >= s.minMessages && new Set(state.recent.map((m) => m.author)).size >= s.minAuthors;
 		const mayLook =
+			!repliedToOther &&
 			lively &&
 			now - state.lastSpoke >= s.cooldownMs &&
 			now - state.lastLook >= s.lookGapMs &&

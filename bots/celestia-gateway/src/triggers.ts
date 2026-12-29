@@ -17,8 +17,11 @@ export interface Invocation {
 	typoedName: string | null;
 }
 
+/** Why she answers, for the logs: a mention, "Celestia chan~", a reply to her, or the message after a bare summon. */
+export type Via = "mention" | "summon" | "reply-to-bot" | "follow-up";
+
 export type Action =
-	| { kind: "ask"; content: string; typoedName: string | null }
+	| { kind: "ask"; content: string; typoedName: string | null; via: Via }
 	| { kind: "greet"; typoedName: string | null }
 	| { kind: "none" };
 
@@ -120,7 +123,9 @@ export function withoutMentions(text: string, botId: string): string {
 
 /**
  * Decides what to do with a message. `pendingKey` identifies the author in this channel;
- * `repliedToBot` is true when the message is a Discord reply to one of Celestia's messages.
+ * `repliedToBot` is true when the message is a Discord reply to one of Celestia's messages,
+ * `repliedToOther` when it is a reply to someone else: that is said to them, so it does not
+ * count as the follow-up to a bare summon (the summon stays armed for the next message).
  * Order: mention or summon at the start (as the old bot), then a mention anywhere or a
  * reply to Celestia, then the follow-up to a bare summon.
  */
@@ -130,11 +135,13 @@ export function decide(
 	pending: PendingSummons,
 	pendingKey: string,
 	repliedToBot = false,
+	repliedToOther = false,
 ): Action {
-	const invocation = parseMention(text, botId) ?? parseSummon(text);
+	const mention = parseMention(text, botId);
+	const invocation = mention ?? parseSummon(text);
 	if (invocation?.content) {
 		pending.consume(pendingKey);
-		return { kind: "ask", content: invocation.content, typoedName: invocation.typoedName };
+		return { kind: "ask", content: invocation.content, typoedName: invocation.typoedName, via: mention ? "mention" : "summon" };
 	}
 	if (invocation) {
 		pending.arm(pendingKey);
@@ -145,15 +152,17 @@ export function decide(
 	if (mentioned || repliedToBot) {
 		const content = withoutMentions(text, botId);
 		pending.consume(pendingKey);
-		if (content && content !== "Celestia") return { kind: "ask", content, typoedName: null };
+		if (content && content !== "Celestia") {
+			return { kind: "ask", content, typoedName: null, via: mentioned ? "mention" : "reply-to-bot" };
+		}
 		if (mentioned) {
 			pending.arm(pendingKey);
 			return { kind: "greet", typoedName: null };
 		}
 		return { kind: "none" }; // a reply with no text (e.g. only an image)
 	}
-	if (text.trim() && pending.consume(pendingKey)) {
-		return { kind: "ask", content: text.trim(), typoedName: null };
+	if (text.trim() && !repliedToOther && pending.consume(pendingKey)) {
+		return { kind: "ask", content: text.trim(), typoedName: null, via: "follow-up" };
 	}
 	return { kind: "none" };
 }

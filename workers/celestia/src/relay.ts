@@ -88,7 +88,17 @@ function parseRecent(value: unknown): RecentMessage[] | undefined {
 		if (typeof minutesAgo !== "number" || !Number.isInteger(minutesAgo) || minutesAgo < 0 || minutesAgo > 60) continue;
 		total += Array.from(content).length;
 		if (total > MAX_RECENT_CHARS) break;
-		recent.push({ authorName, fromCelestia: v.fromCelestia, content, minutesAgo });
+		// Optional (older Gateways do not send them): who the message replies to.
+		const replyToName = shortString(v.replyToName, MAX_NAME_LENGTH);
+		const replyToCelestia = v.replyToCelestia === true;
+		recent.push({
+			authorName,
+			fromCelestia: v.fromCelestia,
+			content,
+			minutesAgo,
+			...(replyToName ? { replyToName } : {}),
+			...(replyToCelestia ? { replyToCelestia } : {}),
+		});
 	}
 	return recent.reverse();
 }

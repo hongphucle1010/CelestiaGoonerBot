@@ -9,6 +9,22 @@ function msg(id: string, minutesAgo: number, content: string, overrides: Partial
 }
 
 describe("recentChat", () => {
+	it("says who each message replies to, and marks replies to Celestia", () => {
+		const result = recentChat(
+			[
+				msg("1", 3, "who is she?"),
+				msg("2", 2, "not canon", { replyTo: { authorId: "10001", authorName: "Pear" } }),
+				msg("3", 1, "lol", { replyTo: { authorId: BOT, authorName: "CelestiaGooner" } }),
+			],
+			{ botId: BOT, now: NOW },
+		);
+		expect(result).toEqual([
+			{ authorName: "user1", fromCelestia: false, content: "who is she?", minutesAgo: 3 },
+			{ authorName: "user2", fromCelestia: false, content: "not canon", minutesAgo: 2, replyToName: "Pear" },
+			{ authorName: "user3", fromCelestia: false, content: "lol", minutesAgo: 1, replyToCelestia: true },
+		]);
+	});
+
 	it("returns the last 20 minutes oldest first, with minutes ago", () => {
 		const result = recentChat([msg("3", 1, "c"), msg("1", 30, "old"), msg("2", 5, "b")], { botId: BOT, now: NOW });
 		expect(result).toEqual([

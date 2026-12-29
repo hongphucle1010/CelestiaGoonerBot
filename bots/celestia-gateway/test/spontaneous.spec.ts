@@ -76,6 +76,20 @@ describe("Spontaneity", () => {
 		expect(chat(s, advance).look).toBe(true);
 	});
 
+	it("never looks at a reply to someone else, but may still react to it", () => {
+		const { s, advance } = setup();
+		for (let i = 0; i < 6; i++) {
+			advance(5_000);
+			expect(s.observe(CH, i % 2 ? "a" : "b", "ok", false, true).look).toBe(false);
+		}
+		advance(5_000);
+		const replyToSomeone = s.observe(CH, "a", "lmao who?", false, true);
+		expect(replyToSomeone.look).toBe(false);
+		expect(replyToSomeone.reaction).toBe("celestia_laugh");
+		advance(5_000);
+		expect(s.observe(CH, "b", "who?", false).look).toBe(true); // the chat still counts as lively
+	});
+
 	it("needs two people, ignores addressed messages, and stops when paused", () => {
 		const { s, advance } = setup();
 		for (let i = 0; i < 8; i++) {

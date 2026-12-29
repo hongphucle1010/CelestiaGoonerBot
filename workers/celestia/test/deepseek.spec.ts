@@ -105,6 +105,18 @@ describe("formatUserPrompt with recent chat", () => {
 		expect(prompt.indexOf("Minh:")).toBeLessThan(prompt.indexOf("Message: who's right?"));
 	});
 
+	it("marks replies so the model sees who was talking to whom", () => {
+		const prompt = formatUserPrompt("ah", "Pear", "g", "normal", () => 0, undefined, "chat", [
+			{ authorName: "Storm", fromCelestia: false, content: "she is not canon", minutesAgo: 1, replyToName: "Pear" },
+			{ authorName: "Minh", fromCelestia: false, content: "lol", minutesAgo: 0, replyToCelestia: true },
+			{ authorName: "Tofu", fromCelestia: false, content: "hi", minutesAgo: 0 },
+		]);
+		expect(prompt).toContain("- [1 min ago] Storm (reply to Pear): she is not canon");
+		expect(prompt).toContain("- [0 min ago] Minh (reply to you): lol");
+		expect(prompt).toContain("- [0 min ago] Tofu: hi");
+		expect(prompt).toContain("was said to that person, not to you");
+	});
+
 	it("adds nothing without recent chat", () => {
 		expect(formatUserPrompt("x", "u", "g", "normal")).not.toContain("Recent chat");
 	});

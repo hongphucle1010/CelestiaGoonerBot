@@ -139,6 +139,20 @@ describe("POST /relay with recent chat", () => {
 		expect(got.at(-1)?.authorName).toBe("u19");
 	});
 
+	it("keeps who a recent message replies to, and accepts entries without it", async () => {
+		const withReplies = [
+			{ authorName: "Storm", fromCelestia: false, content: "not canon", minutesAgo: 2, replyToName: "Pear" },
+			{ authorName: "Minh", fromCelestia: false, content: "lol", minutesAgo: 1, replyToCelestia: true },
+			{ authorName: "Tofu", fromCelestia: false, content: "hi", minutesAgo: 1, replyToName: 42, replyToCelestia: "yes" },
+		];
+		const { generate } = await relay({ ...valid, recent: withReplies });
+		expect(generate.mock.calls[0][0].recent).toEqual([
+			{ authorName: "Storm", fromCelestia: false, content: "not canon", minutesAgo: 2, replyToName: "Pear" },
+			{ authorName: "Minh", fromCelestia: false, content: "lol", minutesAgo: 1, replyToCelestia: true },
+			{ authorName: "Tofu", fromCelestia: false, content: "hi", minutesAgo: 1 },
+		]);
+	});
+
 	it("still answers without recent chat", async () => {
 		const { response, generate } = await relay({ ...valid, recent: "not a list" });
 		expect(response.status).toBe(200);
